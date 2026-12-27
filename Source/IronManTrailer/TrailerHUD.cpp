@@ -28,7 +28,7 @@ void ATrailerHUD::DrawHUD()
 	const FColor Gold(255, 190, 90);
 	const FColor Pale(205, 215, 228);
 
-	DrawText(TEXT("IRON MAN GAME UNREAL v0.1.4"), Gold, 28, 20, Small, 1.1f);
+	DrawText(TEXT("IRON MAN GAME UNREAL v0.1.5"), Gold, 28, 20, Small, 1.1f);
 
 	if (!GM->UpdateStatus.IsEmpty())
 	{

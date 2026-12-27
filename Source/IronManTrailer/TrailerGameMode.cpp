@@ -15,6 +15,17 @@
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/PostProcessVolume.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Texture2D.h"
+#if WITH_EDITOR
+#include "Materials/Material.h"
+#include "Materials/MaterialEditorOnlyData.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionMultiply.h"
+#include "Materials/MaterialExpressionAppendVector.h"
+#endif
 #include "Sound/SoundWaveProcedural.h"
 #include "Components/AudioComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -63,7 +74,8 @@ namespace
 	// style river cuts through at X = RiverX and an elevated loop train
 	// circles downtown. ~900 m across, taller/denser in the core.
 	constexpr float BlockPitch = 6000.0f;
-	constexpr int32 GridHalf = 7;              // blocks -7..7
+	constexpr int32 ChunkBlocks = 4;           // 4x4 blocks = 240 m chunk
+	constexpr float ChunkSize = ChunkBlocks * BlockPitch;
 	constexpr float RiverX = 18000.0f;
 	constexpr float RiverHalfWidth = 2600.0f;  // 52 m wide river
 	constexpr float LoopHalf = 15000.0f;       // elevated loop half-extent
@@ -108,94 +120,455 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Iron Man Game Unreal v0.1.4 - WASD walk, Shift sprint, Space jump, F fly, U update");
+	BannerText = TEXT("Iron Man Game Unreal v0.1.5 - WASD walk, Shift sprint, Space jump, F fly, U update");
 	BannerTimer = 9.0f;
 	CheckForUpdate(); // silent auto-check; banner only if an update exists
 }
 
-UMaterialInstanceDynamic* ATrailerGameMode::MaterialFor(const FLinearColor& Color)
+namespace
 {
-	const FString Key = Color.ToString();
+	// Per-surface PBR scalars / UV repeats (v0.1.5). UVs on the engine
+	// cube are 0..1 per face, so repeats are tuned per surface kind:
+	// asphalt repeats every ~3 m on a chunk slab, brick courses land
+	// near real size on a tower shaft, etc. Detail grain, not exact
+	// world scale on every box size.
+	struct FSurfaceInfo { float Rough; float Metal; float UvU; float UvV; float TintBoost; };
+	FSurfaceInfo SurfaceInfo(ESurface S)
+	{
+		switch (S)
+		{
+		case ESurface::Glass:    return { 0.16f, 0.10f, 10.0f, 16.0f, 1.25f };
+		case ESurface::Stone:    return { 0.82f, 0.00f, 6.0f, 12.0f, 1.30f };
+		case ESurface::Brick:    return { 0.90f, 0.00f, 10.0f, 20.0f, 1.35f };
+		case ESurface::Concrete: return { 0.88f, 0.00f, 8.0f, 8.0f, 1.28f };
+		case ESurface::Asphalt:  return { 0.94f, 0.00f, 80.0f, 80.0f, 1.45f };
+		case ESurface::Sidewalk: return { 0.90f, 0.00f, 16.0f, 16.0f, 1.30f };
+		case ESurface::Roof:     return { 0.96f, 0.00f, 10.0f, 10.0f, 1.40f };
+		case ESurface::Metal:    return { 0.38f, 0.85f, 4.0f, 4.0f, 1.20f };
+		case ESurface::Grass:    return { 1.00f, 0.00f, 24.0f, 24.0f, 1.35f };
+		default:                 return { 0.85f, 0.00f, 1.0f, 1.0f, 1.00f };
+		}
+	}
+
+	// Deterministic value noise for procedural textures.
+	float TexHash(int32 X, int32 Y, int32 Seed)
+	{
+		uint32 H = static_cast<uint32>(X) * 374761393u
+			+ static_cast<uint32>(Y) * 668265263u
+			+ static_cast<uint32>(Seed) * 974634211u;
+		H = (H ^ (H >> 13)) * 1274126177u;
+		return static_cast<float>((H ^ (H >> 16)) & 0xFFFFu) / 65535.0f;
+	}
+	float TexNoise(float X, float Y, int32 Seed)
+	{
+		const int32 Xi = FMath::FloorToInt(X), Yi = FMath::FloorToInt(Y);
+		const float Xf = X - Xi, Yf = Y - Yi;
+		const float Sx = Xf * Xf * (3.0f - 2.0f * Xf);
+		const float Sy = Yf * Yf * (3.0f - 2.0f * Yf);
+		return FMath::Lerp(
+			FMath::Lerp(TexHash(Xi, Yi, Seed), TexHash(Xi + 1, Yi, Seed), Sx),
+			FMath::Lerp(TexHash(Xi, Yi + 1, Seed), TexHash(Xi + 1, Yi + 1, Seed), Sx), Sy);
+	}
+
+	// Height field per surface (drives albedo shading + normal map).
+	// U,V in 0..1 across one texture repeat; patterns tile.
+	float SurfaceHeight(ESurface S, float U, float V)
+	{
+		const float Grain = TexNoise(U * 48.0f, V * 48.0f, 11) * 0.5f
+			+ TexNoise(U * 12.0f, V * 12.0f, 23) * 0.5f;
+		switch (S)
+		{
+		case ESurface::Brick:
+		{
+			const float Row = V * 16.0f;
+			const float Offset = (FMath::FloorToInt(Row) % 2) * 0.5f;
+			const float Col = U * 8.0f + Offset;
+			const float Mortar = (FMath::Frac(Row) < 0.14f || FMath::Frac(Col) < 0.07f) ? 0.0f : 1.0f;
+			return Mortar * (0.75f + Grain * 0.25f);
+		}
+		case ESurface::Stone:
+		{
+			const float Row = V * 6.0f;
+			const float Offset = (FMath::FloorToInt(Row) % 2) * 0.5f;
+			const float Col = U * 3.0f + Offset;
+			const float Joint = (FMath::Frac(Row) < 0.05f || FMath::Frac(Col) < 0.035f) ? 0.25f : 1.0f;
+			return Joint * (0.8f + Grain * 0.2f);
+		}
+		case ESurface::Sidewalk:
+		{
+			const float Joint = (FMath::Frac(U * 2.0f) < 0.03f || FMath::Frac(V * 2.0f) < 0.03f) ? 0.3f : 1.0f;
+			return Joint * (0.85f + Grain * 0.15f);
+		}
+		case ESurface::Concrete:
+		{
+			const float Joint = (FMath::Frac(U * 2.0f) < 0.025f || FMath::Frac(V * 3.0f) < 0.025f) ? 0.35f : 1.0f;
+			return Joint * (0.82f + Grain * 0.18f);
+		}
+		case ESurface::Glass:
+		{
+			const float Mullion = (FMath::Frac(U * 4.0f) < 0.06f || FMath::Frac(V * 4.0f) < 0.05f) ? 0.2f : 1.0f;
+			return Mullion * (0.92f + Grain * 0.08f);
+		}
+		case ESurface::Metal:
+			return 0.85f + TexNoise(U * 160.0f, V * 6.0f, 37) * 0.15f; // brushed
+		case ESurface::Roof:
+			return 0.55f + TexHash(FMath::FloorToInt(U * 256.0f), FMath::FloorToInt(V * 256.0f), 41) * 0.45f;
+		case ESurface::Grass:
+			return 0.5f + TexNoise(U * 96.0f, V * 96.0f, 53) * 0.5f;
+		default: // Asphalt
+			return 0.6f + Grain * 0.4f;
+		}
+	}
+}
+
+UTexture2D* ATrailerGameMode::MakeSurfaceTexture(ESurface Surface, int32 Kind)
+{
+	const FString Key = FString::Printf(TEXT("%d|%d"), static_cast<int32>(Surface), Kind);
+	if (TObjectPtr<UTexture2D>* Found = TextureCache.Find(Key))
+	{
+		return *Found;
+	}
+	constexpr int32 Size = 256;
+	UTexture2D* Tex = UTexture2D::CreateTransient(Size, Size, PF_B8G8R8A8);
+	if (!Tex || !Tex->GetPlatformData() || Tex->GetPlatformData()->Mips.Num() == 0)
+	{
+		return nullptr;
+	}
+	Tex->SRGB = (Kind == 0);
+	Tex->CompressionSettings = (Kind == 1) ? TC_Normalmap
+		: (Kind == 2) ? TC_Grayscale : TC_Default;
+	Tex->AddressX = TA_Wrap;
+	Tex->AddressY = TA_Wrap;
+	Tex->Filter = TF_Bilinear;
+
+	// Height grid shared by albedo/normal/rough for this surface
+	// (deterministic, so a function-static cache is safe across PIE).
+	static TMap<int32, TArray<float>> HeightCache;
+	TArray<float>& Heights = HeightCache.FindOrAdd(static_cast<int32>(Surface));
+	if (Heights.Num() != Size * Size)
+	{
+		Heights.SetNum(Size * Size);
+		for (int32 Y = 0; Y < Size; ++Y)
+		{
+			for (int32 X = 0; X < Size; ++X)
+			{
+				Heights[Y * Size + X] = SurfaceHeight(Surface,
+					static_cast<float>(X) / Size, static_cast<float>(Y) / Size);
+			}
+		}
+	}
+	TArray<FColor> Pixels;
+	Pixels.SetNum(Size * Size);
+	const float BaseRough = SurfaceInfo(Surface).Rough;
+	for (int32 Y = 0; Y < Size; ++Y)
+	{
+		for (int32 X = 0; X < Size; ++X)
+		{
+			const float U = static_cast<float>(X) / Size;
+			const float V = static_cast<float>(Y) / Size;
+			FColor& Px = Pixels[Y * Size + X];
+			if (Kind == 0)
+			{
+				// Albedo detail around white; bucket colour tints it.
+				const float H = Heights[Y * Size + X];
+				float Lum = 0.45f + H * 0.55f;
+				float R = Lum, G = Lum, B = Lum;
+				if (Surface == ESurface::Brick)
+				{
+					const float Var = TexHash(FMath::FloorToInt(U * 8.0f + (FMath::FloorToInt(V * 16.0f) % 2) * 0.5f),
+						FMath::FloorToInt(V * 16.0f), 67);
+					R = Lum * (0.92f + Var * 0.16f);
+					G = Lum * (0.86f + Var * 0.10f);
+					B = Lum * 0.84f;
+				}
+				else if (Surface == ESurface::Grass)
+				{
+					G = Lum * 1.05f; R = Lum * 0.82f; B = Lum * 0.78f;
+				}
+				else if (Surface == ESurface::Asphalt)
+				{
+					const float Speck = TexHash(X, Y, 71);
+					if (Speck > 0.93f) { R = G = B = Lum * 1.35f; }
+				}
+				Px = FColor(
+					static_cast<uint8>(FMath::Clamp(R, 0.0f, 1.0f) * 255.0f),
+					static_cast<uint8>(FMath::Clamp(G, 0.0f, 1.0f) * 255.0f),
+					static_cast<uint8>(FMath::Clamp(B, 0.0f, 1.0f) * 255.0f), 255);
+			}
+			else if (Kind == 1)
+			{
+				// Normal from height gradient (wrapping samples).
+				const float Hx = Heights[Y * Size + (X + 1) % Size]
+					- Heights[Y * Size + (X + Size - 1) % Size];
+				const float Hy = Heights[((Y + 1) % Size) * Size + X]
+					- Heights[((Y + Size - 1) % Size) * Size + X];
+				const float Strength = (Surface == ESurface::Glass) ? 1.2f : 2.2f;
+				FVector N(-Hx * Strength, Hy * Strength, 1.0f);
+				N.Normalize();
+				Px = FColor(
+					static_cast<uint8>((N.X * 0.5f + 0.5f) * 255.0f),
+					static_cast<uint8>((N.Y * 0.5f + 0.5f) * 255.0f),
+					static_cast<uint8>((N.Z * 0.5f + 0.5f) * 255.0f), 255);
+			}
+			else
+			{
+				const float H = Heights[Y * Size + X];
+				const float Rough = FMath::Clamp(
+					BaseRough + (0.5f - H) * 0.18f
+					+ (TexNoise(U * 32.0f, V * 32.0f, 83) - 0.5f) * 0.10f,
+					0.05f, 1.0f);
+				const uint8 Byte = static_cast<uint8>(Rough * 255.0f);
+				Px = FColor(Byte, Byte, Byte, 255);
+			}
+		}
+	}
+	void* Data = Tex->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+	if (Data)
+	{
+		FMemory::Memcpy(Data, Pixels.GetData(), Size * Size * sizeof(FColor));
+		Tex->GetPlatformData()->Mips[0].BulkData.Unlock();
+		Tex->UpdateResource();
+	}
+	TextureCache.Add(Key, Tex);
+	return Tex;
+}
+
+void ATrailerGameMode::EnsurePbrMaterials()
+{
+	if (bPbrTried)
+	{
+		return;
+	}
+	bPbrTried = true;
+#if WITH_EDITOR
+	// One parameterized parent material, built in code. This only
+	// works where the editor material compiler exists (PIE - how
+	// Tucker plays). Packaged builds skip this and use flat buckets.
+	UMaterial* Mat = NewObject<UMaterial>(this, TEXT("PbrParent"));
+	if (!Mat)
+	{
+		return;
+	}
+	UMaterialEditorOnlyData* Data = Mat->GetEditorOnlyData();
+	if (!Data)
+	{
+		return;
+	}
+	auto AddExpr = [&](UMaterialExpression* Expr) -> UMaterialExpression*
+	{
+		Data->ExpressionCollection.Expressions.Add(Expr);
+		return Expr;
+	};
+
+	UMaterialExpressionTextureCoordinate* TexCoord =
+		NewObject<UMaterialExpressionTextureCoordinate>(Mat);
+	AddExpr(TexCoord);
+	UMaterialExpressionScalarParameter* UvU =
+		NewObject<UMaterialExpressionScalarParameter>(Mat);
+	UvU->ParameterName = TEXT("UvU");
+	UvU->DefaultValue = 8.0f;
+	AddExpr(UvU);
+	UMaterialExpressionScalarParameter* UvV =
+		NewObject<UMaterialExpressionScalarParameter>(Mat);
+	UvV->ParameterName = TEXT("UvV");
+	UvV->DefaultValue = 8.0f;
+	AddExpr(UvV);
+	UMaterialExpressionAppendVector* UvScale =
+		NewObject<UMaterialExpressionAppendVector>(Mat);
+	UvScale->A.Expression = UvU;
+	UvScale->B.Expression = UvV;
+	AddExpr(UvScale);
+	UMaterialExpressionMultiply* UvMul = NewObject<UMaterialExpressionMultiply>(Mat);
+	UvMul->A.Expression = TexCoord;
+	UvMul->B.Expression = UvScale;
+	AddExpr(UvMul);
+
+	auto MakeTexParam = [&](const TCHAR* Name, EMaterialSamplerType Sampler)
+		-> UMaterialExpressionTextureSampleParameter2D*
+	{
+		UMaterialExpressionTextureSampleParameter2D* Param =
+			NewObject<UMaterialExpressionTextureSampleParameter2D>(Mat);
+		Param->ParameterName = Name;
+		Param->SamplerType = Sampler;
+		Param->Coordinates.Expression = UvMul;
+		AddExpr(Param);
+		return Param;
+	};
+	UMaterialExpressionTextureSampleParameter2D* Albedo =
+		MakeTexParam(TEXT("AlbedoTex"), SAMPLERTYPE_Color);
+	UMaterialExpressionTextureSampleParameter2D* Normal =
+		MakeTexParam(TEXT("NormalTex"), SAMPLERTYPE_Normal);
+	UMaterialExpressionTextureSampleParameter2D* Rough =
+		MakeTexParam(TEXT("RoughTex"), SAMPLERTYPE_LinearColor);
+
+	UMaterialExpressionVectorParameter* Tint =
+		NewObject<UMaterialExpressionVectorParameter>(Mat);
+	Tint->ParameterName = TEXT("Tint");
+	Tint->DefaultValue = FLinearColor::White;
+	AddExpr(Tint);
+	UMaterialExpressionMultiply* BaseMul = NewObject<UMaterialExpressionMultiply>(Mat);
+	BaseMul->A.Expression = Albedo;
+	BaseMul->B.Expression = Tint;
+	AddExpr(BaseMul);
+
+	UMaterialExpressionScalarParameter* Metal =
+		NewObject<UMaterialExpressionScalarParameter>(Mat);
+	Metal->ParameterName = TEXT("Metallic");
+	Metal->DefaultValue = 0.0f;
+	AddExpr(Metal);
+
+	Data->BaseColor.Expression = BaseMul;
+	Data->Normal.Expression = Normal;
+	Data->Roughness.Expression = Rough;
+	Data->Roughness.Mask = 1;
+	Data->Roughness.MaskR = 1;
+	Data->Roughness.MaskG = 0;
+	Data->Roughness.MaskB = 0;
+	Data->Roughness.MaskA = 0;
+	Data->Metallic.Expression = Metal;
+	Mat->bUsedWithInstancedStaticMeshes = true;
+	Mat->PreEditChange(nullptr);
+	Mat->PostEditChange();
+	PbrParent = Mat;
+	UE_LOG(LogTemp, Log, TEXT("[PBR] procedural parent material built"));
+#else
+	UE_LOG(LogTemp, Log, TEXT("[PBR] no editor material compiler - flat colour fallback"));
+#endif
+}
+
+UMaterialInstanceDynamic* ATrailerGameMode::MaterialFor(const FLinearColor& Color,
+	ESurface Surface)
+{
+	const FString Key = FString::Printf(TEXT("%s|%d"), *Color.ToString(),
+		static_cast<int32>(Surface));
 	if (TObjectPtr<UMaterialInstanceDynamic>* Found = MaterialCache.Find(Key))
 	{
 		return *Found;
 	}
-	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMaterial, this);
-	if (MID)
+	UMaterialInstanceDynamic* MID = nullptr;
+	if (Surface != ESurface::Flat)
 	{
-		MID->SetVectorParameterValue(FName("Color"), Color);
+		EnsurePbrMaterials();
+	}
+	if (Surface != ESurface::Flat && PbrParent)
+	{
+		MID = UMaterialInstanceDynamic::Create(PbrParent, this);
+		if (MID)
+		{
+			const FSurfaceInfo Info = SurfaceInfo(Surface);
+			MID->SetTextureParameterValue(TEXT("AlbedoTex"), MakeSurfaceTexture(Surface, 0));
+			MID->SetTextureParameterValue(TEXT("NormalTex"), MakeSurfaceTexture(Surface, 1));
+			MID->SetTextureParameterValue(TEXT("RoughTex"), MakeSurfaceTexture(Surface, 2));
+			MID->SetVectorParameterValue(TEXT("Tint"),
+				FLinearColor(Color.R * Info.TintBoost, Color.G * Info.TintBoost,
+					Color.B * Info.TintBoost, 1.0f));
+			MID->SetScalarParameterValue(TEXT("Metallic"), Info.Metal);
+			MID->SetScalarParameterValue(TEXT("UvU"), Info.UvU);
+			MID->SetScalarParameterValue(TEXT("UvV"), Info.UvV);
+		}
+	}
+	if (!MID)
+	{
+		// Flat fallback (also the packaged-build path): PBR scalars are
+		// set too, in case the base material ever exposes them.
+		MID = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+		if (MID)
+		{
+			MID->SetVectorParameterValue(FName("Color"), Color);
+			const FSurfaceInfo Info = SurfaceInfo(Surface);
+			MID->SetScalarParameterValue(TEXT("Roughness"), Info.Rough);
+			MID->SetScalarParameterValue(TEXT("Metallic"), Info.Metal);
+		}
 	}
 	MaterialCache.Add(Key, MID);
 	return MID;
 }
 
 UInstancedStaticMeshComponent* ATrailerGameMode::BucketFor(UStaticMesh* Mesh,
-	const FLinearColor& Color, bool bCollide, bool bCastShadow, bool bMovable)
+	const FLinearColor& Color, bool bCollide, bool bCastShadow, bool bMovable,
+	ESurface Surface)
 {
-	const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d"),
-		Mesh ? *Mesh->GetName() : TEXT("none"), *Color.ToString(),
-		bCollide ? 1 : 0, bCastShadow ? 1 : 0, bMovable ? 1 : 0);
-	if (TObjectPtr<UInstancedStaticMeshComponent>* Found = Buckets.Find(Key))
+	// Buckets live on the chunk being built, or on the permanent
+	// centre actor (loop/train/traffic) outside chunk generation.
+	// Per-chunk buckets are what let a whole chunk despawn cleanly.
+	AActor* Owner = BuildActor.Get();
+	TMap<FString, TObjectPtr<UInstancedStaticMeshComponent>>* Map = BuildBuckets;
+	if (!Owner || !Map)
 	{
-		return *Found;
-	}
-	if (!CityActor)
-	{
-		FActorSpawnParameters Params;
-		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		CityActor = GetWorld()->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
-		if (CityActor && !CityActor->GetRootComponent())
+		if (!CityActor)
 		{
-			USceneComponent* Root = NewObject<USceneComponent>(CityActor);
-			// Static root for static ISM buckets: a static component
-			// cannot attach to a movable parent (52 attach errors and
-			// an invisible city in v0.1.1's first PIE run).
-			Root->SetMobility(EComponentMobility::Static);
-			CityActor->SetRootComponent(Root);
-			Root->RegisterComponent();
+			FActorSpawnParameters Params;
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			CityActor = GetWorld()->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+			if (CityActor && !CityActor->GetRootComponent())
+			{
+				USceneComponent* Root = NewObject<USceneComponent>(CityActor);
+				// Static root for static ISM buckets: a static component
+				// cannot attach to a movable parent (52 attach errors and
+				// an invisible city in v0.1.1's first PIE run).
+				Root->SetMobility(EComponentMobility::Static);
+				CityActor->SetRootComponent(Root);
+				Root->RegisterComponent();
+			}
 		}
+		Owner = CityActor.Get();
+		Map = &Buckets;
 	}
-	if (!CityActor)
+	if (!Owner || !Map)
 	{
 		return nullptr;
 	}
-	UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(CityActor);
+	const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d|%d"),
+		Mesh ? *Mesh->GetName() : TEXT("none"), *Color.ToString(),
+		bCollide ? 1 : 0, bCastShadow ? 1 : 0, bMovable ? 1 : 0,
+		static_cast<int32>(Surface));
+	if (TObjectPtr<UInstancedStaticMeshComponent>* Found = Map->Find(Key))
+	{
+		return *Found;
+	}
+	UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(Owner);
 	Comp->SetStaticMesh(Mesh);
-	Comp->SetMaterial(0, MaterialFor(Color));
+	Comp->SetMaterial(0, MaterialFor(Color, Surface));
 	Comp->SetMobility(bMovable ? EComponentMobility::Movable : EComponentMobility::Static);
 	Comp->SetCollisionEnabled(bCollide ? ECollisionEnabled::QueryAndPhysics
 		: ECollisionEnabled::NoCollision);
 	Comp->SetCastShadow(bCastShadow);
 	Comp->bUseAsOccluder = bCollide;
-	CityActor->AddInstanceComponent(Comp);
-	Comp->AttachToComponent(CityActor->GetRootComponent(),
+	Owner->AddInstanceComponent(Comp);
+	Comp->AttachToComponent(Owner->GetRootComponent(),
 		FAttachmentTransformRules::KeepWorldTransform);
 	Comp->RegisterComponent();
-	Buckets.Add(Key, Comp);
+	Map->Add(Key, Comp);
 	return Comp;
 }
 
 void ATrailerGameMode::AddInstance(UStaticMesh* Mesh, const FVector& Location,
 	const FVector& SizeCm, const FLinearColor& Color, const FRotator& Rotation,
-	bool bCollide, bool bCastShadow)
+	bool bCollide, bool bCastShadow, ESurface Surface)
 {
-	if (UInstancedStaticMeshComponent* Comp = BucketFor(Mesh, Color, bCollide, bCastShadow))
+	if (UInstancedStaticMeshComponent* Comp =
+		BucketFor(Mesh, Color, bCollide, bCastShadow, false, Surface))
 	{
 		Comp->AddInstance(FTransform(Rotation, Location, SizeCm / 100.0f));
+		if (CurrentChunk)
+		{
+			++CurrentChunk->Instances;
+		}
 	}
 }
 
 void ATrailerGameMode::Box(const FVector& Loc, const FVector& Size, const FLinearColor& Color,
-	const FRotator& Rot, bool bCollide, bool bCastShadow)
+	const FRotator& Rot, bool bCollide, bool bCastShadow, ESurface Surface)
 {
-	AddInstance(CubeMesh, Loc, Size, Color, Rot, bCollide, bCastShadow);
+	AddInstance(CubeMesh, Loc, Size, Color, Rot, bCollide, bCastShadow, Surface);
 }
 
 void ATrailerGameMode::Cyl(const FVector& Loc, float Diameter, float Height,
-	const FLinearColor& Color, const FRotator& Rot, bool bCollide, bool bCastShadow)
+	const FLinearColor& Color, const FRotator& Rot, bool bCollide, bool bCastShadow,
+	ESurface Surface)
 {
 	AddInstance(CylinderMesh, Loc, FVector(Diameter, Diameter, Height), Color, Rot,
-		bCollide, bCastShadow);
+		bCollide, bCastShadow, Surface);
 }
 
 void ATrailerGameMode::Sph(const FVector& Loc, float Diameter, const FLinearColor& Color,
@@ -206,7 +579,7 @@ void ATrailerGameMode::Sph(const FVector& Loc, float Diameter, const FLinearColo
 }
 
 AStaticMeshActor* ATrailerGameMode::SpawnMovableBox(const FVector& Loc, const FVector& Size,
-	const FLinearColor& Color)
+	const FLinearColor& Color, ESurface Surface)
 {
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -218,7 +591,7 @@ AStaticMeshActor* ATrailerGameMode::SpawnMovableBox(const FVector& Loc, const FV
 	}
 	UStaticMeshComponent* Comp = Actor->GetStaticMeshComponent();
 	Comp->SetStaticMesh(CubeMesh);
-	Comp->SetMaterial(0, MaterialFor(Color));
+	Comp->SetMaterial(0, MaterialFor(Color, Surface));
 	Comp->SetMobility(EComponentMobility::Movable);
 	Comp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	Actor->SetActorScale3D(Size / 100.0f);
@@ -227,11 +600,99 @@ AStaticMeshActor* ATrailerGameMode::SpawnMovableBox(const FVector& Loc, const FV
 
 void ATrailerGameMode::BuildWorld()
 {
+	EnsurePbrMaterials();
 	BuildLighting();
-	BuildCity();
-	BuildRiverAndBridges();
+	UpdateChunks(true); // initial 3x3 ring around spawn, synchronous
 	BuildElevatedLoop();
 	BuildTraffic();
+}
+
+void ATrailerGameMode::SetChunkRadius(int32 Radius)
+{
+	ChunkRadius = FMath::Clamp(Radius, 1, 2);
+}
+
+FIntPoint ATrailerGameMode::ChunkOf(const FVector& Loc) const
+{
+	// Chunk (0,0) covers blocks -2..1 on each axis (plaza block 0,0
+	// inside it), so chunk min corner sits at -15000 cm.
+	return FIntPoint(
+		FMath::FloorToInt((Loc.X + 15000.0f) / ChunkSize),
+		FMath::FloorToInt((Loc.Y + 15000.0f) / ChunkSize));
+}
+
+void ATrailerGameMode::UpdateChunks(bool bInitial)
+{
+	FVector PlayerLoc = FVector::ZeroVector;
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			PlayerLoc = Pawn->GetActorLocation();
+		}
+	}
+	const FIntPoint Centre = ChunkOf(PlayerLoc);
+
+	// Queue missing chunks nearest-first.
+	TArray<FIntPoint> Missing;
+	for (int32 Dx = -ChunkRadius; Dx <= ChunkRadius; ++Dx)
+	{
+		for (int32 Dy = -ChunkRadius; Dy <= ChunkRadius; ++Dy)
+		{
+			const FIntPoint Coord(Centre.X + Dx, Centre.Y + Dy);
+			if (!Chunks.Contains(Coord) && !ChunkQueue.Contains(Coord))
+			{
+				Missing.Add(Coord);
+			}
+		}
+	}
+	Missing.Sort([&](const FIntPoint& A, const FIntPoint& B)
+	{
+		const int32 Da = FMath::Max(FMath::Abs(A.X - Centre.X), FMath::Abs(A.Y - Centre.Y));
+		const int32 Db = FMath::Max(FMath::Abs(B.X - Centre.X), FMath::Abs(B.Y - Centre.Y));
+		return Da < Db;
+	});
+	ChunkQueue.Append(Missing);
+
+	// Generation budget: all of them up front, then one chunk per
+	// tick so flying never hitches on a whole ring at once.
+	if (bInitial)
+	{
+		while (ChunkQueue.Num() > 0)
+		{
+			BuildChunk(ChunkQueue[0]);
+			ChunkQueue.RemoveAt(0);
+		}
+	}
+	else if (ChunkQueue.Num() > 0)
+	{
+		BuildChunk(ChunkQueue[0]);
+		ChunkQueue.RemoveAt(0);
+	}
+
+	// Despawn beyond ring + 1 (hysteresis so border-hopping does not
+	// thrash generation). Destroying the actor destroys its buckets.
+	TArray<FIntPoint> ToRemove;
+	for (const TPair<FIntPoint, FChunk>& Pair : Chunks)
+	{
+		const int32 Dist = FMath::Max(
+			FMath::Abs(Pair.Key.X - Centre.X), FMath::Abs(Pair.Key.Y - Centre.Y));
+		if (Dist > ChunkRadius + 1)
+		{
+			ToRemove.Add(Pair.Key);
+		}
+	}
+	for (const FIntPoint& Coord : ToRemove)
+	{
+		if (FChunk* Chunk = Chunks.Find(Coord))
+		{
+			if (Chunk->Actor)
+			{
+				Chunk->Actor->Destroy();
+			}
+		}
+		Chunks.Remove(Coord);
+	}
 }
 
 void ATrailerGameMode::BuildLighting()
@@ -410,235 +871,311 @@ void ATrailerGameMode::AddFacade(float Bx, float By, float W, float D, float Bas
 	}
 }
 
-void ATrailerGameMode::BuildCity()
+void ATrailerGameMode::BuildChunk(FIntPoint Coord)
 {
-	const float Extent = (GridHalf + 1) * BlockPitch; // 48000
-	// Ground slab (roads show between sidewalk blocks) + outer apron.
-	Box(FVector(0, 0, -70), FVector(Extent * 2 + 4000, Extent * 2 + 4000, 140), Asphalt,
-		FRotator::ZeroRotator, true, false);
-
-	// Avenue / street centre-line dashes, instanced, visual only.
-	for (int32 i = -GridHalf - 1; i <= GridHalf + 1; ++i)
+	if (Chunks.Contains(Coord))
 	{
-		const float P = (i + 0.5f) * BlockPitch; // roads sit between blocks
-		for (int32 Dash = -40; Dash <= 40; ++Dash)
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Actor = GetWorld()->SpawnActor<AActor>(
+		FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	if (!Actor)
+	{
+		return;
+	}
+	USceneComponent* Root = NewObject<USceneComponent>(Actor);
+	Root->SetMobility(EComponentMobility::Static); // static ISM buckets
+	Actor->SetRootComponent(Root);
+	Root->RegisterComponent();
+
+	FChunk& Chunk = Chunks.Add(Coord);
+	Chunk.Actor = Actor;
+	BuildActor = Actor;
+	BuildBuckets = &Chunk.Buckets;
+	CurrentChunk = &Chunk;
+
+	// Chunk world centre: blocks 4c-2..4c+1, centres at multiples of
+	// BlockPitch, so the slab centre sits half a block off-axis.
+	const float CentreX = (Coord.X * ChunkBlocks - 0.5f) * BlockPitch;
+	const float CentreY = (Coord.Y * ChunkBlocks - 0.5f) * BlockPitch;
+	// Asphalt ground slab; roads show between sidewalk blocks. Global
+	// grid math, so streets line up across chunk boundaries forever.
+	if (Coord.X == 1)
+	{
+		// River chunk column: split the slab so the channel is open.
+		const float MinX = CentreX - ChunkSize * 0.5f;
+		const float MaxX = CentreX + ChunkSize * 0.5f;
+		const float WestW = (RiverX - RiverHalfWidth) - MinX;
+		const float EastW = MaxX - (RiverX + RiverHalfWidth);
+		Box(FVector(MinX + WestW * 0.5f, CentreY, -70),
+			FVector(WestW, ChunkSize, 140), Asphalt,
+			FRotator::ZeroRotator, true, false, ESurface::Asphalt);
+		Box(FVector(RiverX + RiverHalfWidth + EastW * 0.5f, CentreY, -70),
+			FVector(EastW, ChunkSize, 140), Asphalt,
+			FRotator::ZeroRotator, true, false, ESurface::Asphalt);
+	}
+	else
+	{
+		Box(FVector(CentreX, CentreY, -70), FVector(ChunkSize, ChunkSize, 140), Asphalt,
+			FRotator::ZeroRotator, true, false, ESurface::Asphalt);
+	}
+
+	// Avenue / street centre-line dashes inside this chunk.
+	for (int32 i = Coord.X * ChunkBlocks - 2; i <= Coord.X * ChunkBlocks + 1; ++i)
+	{
+		const float RoadX = (i + 0.5f) * BlockPitch;
+		if (FMath::Abs(RoadX - RiverX) > RiverHalfWidth + 400.0f)
 		{
-			const float D = Dash * 1150.0f;
-			if (FMath::Abs(P - RiverX) > RiverHalfWidth + 400.0f)
+			for (float D = CentreY - ChunkSize * 0.5f + 600.0f;
+				D < CentreY + ChunkSize * 0.5f; D += 1150.0f)
 			{
-				Box(FVector(P, D, 6), FVector(24, 430, 6), RoadLine,
+				Box(FVector(RoadX, D, 6), FVector(24, 430, 6), RoadLine,
 					FRotator::ZeroRotator, false, false);
 			}
-			Box(FVector(D, P, 7), FVector(430, 24, 6), RoadLine,
-				FRotator::ZeroRotator, false, false);
 		}
+	}
+	for (int32 i = Coord.Y * ChunkBlocks - 2; i <= Coord.Y * ChunkBlocks + 1; ++i)
+	{
+		const float RoadY = (i + 0.5f) * BlockPitch;
+		for (float D = CentreX - ChunkSize * 0.5f + 600.0f;
+			D < CentreX + ChunkSize * 0.5f; D += 1150.0f)
+		{
+			if (FMath::Abs(D - RiverX) > RiverHalfWidth + 400.0f)
+			{
+				Box(FVector(D, RoadY, 7), FVector(430, 24, 6), RoadLine,
+					FRotator::ZeroRotator, false, false);
+			}
+		}
+	}
+
+	for (int32 Bx = Coord.X * ChunkBlocks - 2; Bx <= Coord.X * ChunkBlocks + 1; ++Bx)
+	{
+		for (int32 By = Coord.Y * ChunkBlocks - 2; By <= Coord.Y * ChunkBlocks + 1; ++By)
+		{
+			BuildBlock(Bx, By);
+		}
+	}
+	BuildRiverSegment(Coord);
+
+	UE_LOG(LogTemp, Log, TEXT("[City] chunk %d,%d built: %d instances, %d buckets, %d chunks live"),
+		Coord.X, Coord.Y, Chunk.Instances, Chunk.Buckets.Num(), Chunks.Num());
+	BuildActor = nullptr;
+	BuildBuckets = nullptr;
+	CurrentChunk = nullptr;
+}
+
+void ATrailerGameMode::BuildBlock(int32 BlockX, int32 BlockY)
+{
+	// Deterministic per-block seed: revisiting a chunk after it
+	// despawned rebuilds the identical block.
+	const uint32 Seed = 20261227u
+		^ (static_cast<uint32>(BlockX) * 73856093u)
+		^ (static_cast<uint32>(BlockY) * 19349663u);
+	FRandomStream Rand(static_cast<int32>(Seed));
+	const float Cx = BlockX * BlockPitch;
+	const float Cy = BlockY * BlockPitch;
+	const float Dist = FMath::Sqrt(Cx * Cx + Cy * Cy);
+	const bool bRiverBlock = FMath::Abs(Cx - RiverX) < RiverHalfWidth + 2200.0f;
+	const bool bPlaza = (BlockX == 0 && BlockY == 0);
+	const bool bPark = (BlockX == -3 && BlockY == 2) || (BlockX == 2 && BlockY == -4)
+		|| (!bPlaza && !bRiverBlock && Rand.RandRange(0, 99) < 6);
+
+	if (!bRiverBlock)
+	{
+		Box(FVector(Cx, Cy, 9), FVector(4700, 4700, 18),
+			(bPlaza ? PlazaCol : (bPark ? ParkGreen : Sidewalk)),
+			FRotator::ZeroRotator, true, false,
+			bPark ? ESurface::Grass : (bPlaza ? ESurface::Concrete : ESurface::Sidewalk));
+	}
+	if (bRiverBlock)
+	{
+		return;
+	}
+	if (bPlaza)
+	{
+		// Central plaza: pad, fountain, trees, benches.
+		Cyl(FVector(0, 0, 26), 1500, 20, MetalDark, FRotator::ZeroRotator,
+			true, true, ESurface::Metal);
+		Cyl(FVector(0, 0, 40), 1280, 10, PadCol, FRotator::ZeroRotator, false, false);
+		Cyl(FVector(1500, 1500, 55), 900, 80, Concrete, FRotator::ZeroRotator,
+			true, true, ESurface::Concrete);
+		Cyl(FVector(1500, 1500, 100), 780, 16, RiverCol, FRotator::ZeroRotator, false, false);
+		for (int32 T = 0; T < 10; ++T)
+		{
+			const float A = T * 36.0f * PI / 180.0f;
+			const float Tx = FMath::Cos(A) * 1950.0f;
+			const float Ty = FMath::Sin(A) * 1950.0f;
+			Cyl(FVector(Tx, Ty, 190), 34, 380, TrunkCol);
+			Sph(FVector(Tx, Ty, 560), 430, TreeGreen, false, true);
+		}
+		return;
+	}
+	if (bPark)
+	{
+		for (int32 T = 0; T < 16; ++T)
+		{
+			const float Tx = Cx + Rand.FRandRange(-1900, 1900);
+			const float Ty = Cy + Rand.FRandRange(-1900, 1900);
+			Cyl(FVector(Tx, Ty, 210), 36, 420, TrunkCol);
+			Sph(FVector(Tx, Ty, 640), Rand.FRandRange(420, 620), TreeGreen, false, true);
+		}
+		Box(FVector(Cx, Cy, 22), FVector(4400, 420, 10), PlazaCol,
+			FRotator::ZeroRotator, false, false, ESurface::Concrete);
+		Box(FVector(Cx, Cy, 23), FVector(420, 4400, 10), PlazaCol,
+			FRotator::ZeroRotator, false, false, ESurface::Concrete);
+		return;
 	}
 
 	const FLinearColor TowerCols[] = {
 		GlassBlue, GlassTeal, GlassDark, Concrete, Limestone,
 		BrickCol, BrickDark, DarkTower, SteelBlue, Concrete
 	};
-	FRandomStream Rand(20261227);
-	int32 BuildingIndex = 0;
-
-	for (int32 BlockX = -GridHalf; BlockX <= GridHalf; ++BlockX)
+	// Heights: downtown core at origin, then endless secondary
+	// clusters from a smooth deterministic field so flying forever
+	// keeps finding new skylines instead of uniform sprawl.
+	const float Cluster = 0.5f + 0.5f
+		* FMath::Sin(BlockX * 0.33f + 1.7f) * FMath::Cos(BlockY * 0.29f - 0.6f);
+	const float CoreBonus = 15000.0f * FMath::Exp(-Dist / 26000.0f);
+	const float HeightCap = FMath::Clamp(
+		6000.0f + 10500.0f * FMath::Pow(Cluster, 1.5f) + CoreBonus,
+		4200.0f, 23000.0f);
+	const bool bCore = Dist < 21000.0f || Cluster > 0.78f;
+	const int32 Count = bCore ? (Rand.RandRange(0, 2) == 0 ? 2 : 1)
+		: Rand.RandRange(2, 4);
+	for (int32 B = 0; B < Count; ++B)
 	{
-		for (int32 BlockY = -GridHalf; BlockY <= GridHalf; ++BlockY)
+		float Ox = 0.0f, Oy = 0.0f;
+		if (Count == 2)
 		{
-			const float Cx = BlockX * BlockPitch;
-			const float Cy = BlockY * BlockPitch;
-			const float Dist = FMath::Sqrt(Cx * Cx + Cy * Cy);
-			const bool bRiverBlock = FMath::Abs(Cx - RiverX) < RiverHalfWidth + 2200.0f;
-			const bool bPlaza = (BlockX == 0 && BlockY == 0);
-			const bool bPark = (BlockX == -3 && BlockY == 2) || (BlockX == 2 && BlockY == -4);
+			Ox = (B == 0 ? -1150.0f : 1150.0f);
+			Oy = (B == 0 ? 700.0f : -700.0f);
+		}
+		else if (Count > 2)
+		{
+			Ox = (B % 2 == 0 ? -1180.0f : 1180.0f);
+			Oy = (B < 2 ? -1180.0f : 1180.0f);
+		}
+		Ox += Rand.FRandRange(-180, 180);
+		Oy += Rand.FRandRange(-180, 180);
+		const float W = (Count == 1) ? Rand.FRandRange(3000, 3800)
+			: Rand.FRandRange(1750, 2250);
+		const float D = (Count == 1) ? Rand.FRandRange(3000, 3800)
+			: Rand.FRandRange(1750, 2250);
+		const float H = Rand.FRandRange(HeightCap * 0.45f, HeightCap);
+		const int32 StyleIndex = Rand.RandRange(0, 9);
+		const FLinearColor Col = TowerCols[StyleIndex];
+		float Bx = Cx + Ox;
+		const float By = Cy + Oy;
+		// Keep towers clear of the river channel and embankments.
+		if (Bx < RiverX)
+		{
+			Bx = FMath::Min(Bx, RiverX - RiverHalfWidth - 800.0f - W * 0.5f);
+		}
+		else
+		{
+			Bx = FMath::Max(Bx, RiverX + RiverHalfWidth + 800.0f + W * 0.5f);
+		}
 
-			// Sidewalk slab for every block (river blocks handled later).
-			if (!bRiverBlock)
-			{
-				Box(FVector(Cx, Cy, 9), FVector(4700, 4700, 18),
-					(bPlaza ? PlazaCol : (bPark ? ParkGreen : Sidewalk)),
-					FRotator::ZeroRotator, true, false);
-			}
-			if (bRiverBlock)
-			{
-				continue;
-			}
-			if (bPlaza)
-			{
-				// Central plaza: pad, fountain, trees, benches.
-				Cyl(FVector(0, 0, 26), 1500, 20, MetalDark);
-				Cyl(FVector(0, 0, 40), 1280, 10, PadCol, FRotator::ZeroRotator, false, false);
-				Cyl(FVector(1500, 1500, 55), 900, 80, Concrete);
-				Cyl(FVector(1500, 1500, 100), 780, 16, RiverCol, FRotator::ZeroRotator, false, false);
-				for (int32 T = 0; T < 10; ++T)
-				{
-					const float A = T * 36.0f * PI / 180.0f;
-					const float Tx = FMath::Cos(A) * 1950.0f;
-					const float Ty = FMath::Sin(A) * 1950.0f;
-					Cyl(FVector(Tx, Ty, 190), 34, 380, TrunkCol);
-					Sph(FVector(Tx, Ty, 560), 430, TreeGreen, false, true);
-				}
-				continue;
-			}
-			if (bPark)
-			{
-				for (int32 T = 0; T < 16; ++T)
-				{
-					const float Tx = Cx + Rand.FRandRange(-1900, 1900);
-					const float Ty = Cy + Rand.FRandRange(-1900, 1900);
-					Cyl(FVector(Tx, Ty, 210), 36, 420, TrunkCol);
-					Sph(FVector(Tx, Ty, 640), Rand.FRandRange(420, 620), TreeGreen, false, true);
-				}
-				Box(FVector(Cx, Cy, 22), FVector(4400, 420, 10), PlazaCol,
-					FRotator::ZeroRotator, false, false);
-				Box(FVector(Cx, Cy, 23), FVector(420, 4400, 10), PlazaCol,
-					FRotator::ZeroRotator, false, false);
-				continue;
-			}
+		const int32 FacadeStyle = (StyleIndex == 5 || StyleIndex == 6) ? 2
+			: (StyleIndex == 3 || StyleIndex == 4 || StyleIndex == 9) ? 1
+			: (StyleIndex == 7) ? 3 : 0;
+		const ESurface ShaftSurface = (FacadeStyle == 2) ? ESurface::Brick
+			: (FacadeStyle == 1) ? ESurface::Stone
+			: (FacadeStyle == 3) ? ESurface::Concrete : ESurface::Glass;
 
-			// Dense downtown: 1 big tower in the core, 2-4 slimmer
-			// buildings per outer block. Heights fall off from centre.
-			const bool bCore = Dist < 21000.0f;
-			const int32 Count = bCore ? (Rand.RandRange(0, 2) == 0 ? 2 : 1)
-				: Rand.RandRange(2, 4);
-			for (int32 B = 0; B < Count; ++B)
-			{
-				float Ox = 0.0f, Oy = 0.0f;
-				if (Count == 2)
-				{
-					Ox = (B == 0 ? -1150.0f : 1150.0f);
-					Oy = (B == 0 ? 700.0f : -700.0f);
-				}
-				else if (Count > 2)
-				{
-					Ox = (B % 2 == 0 ? -1180.0f : 1180.0f);
-					Oy = (B < 2 ? -1180.0f : 1180.0f);
-				}
-				Ox += Rand.FRandRange(-180, 180);
-				Oy += Rand.FRandRange(-180, 180);
-				const float W = (Count == 1) ? Rand.FRandRange(3000, 3800)
-					: Rand.FRandRange(1750, 2250);
-				const float D = (Count == 1) ? Rand.FRandRange(3000, 3800)
-					: Rand.FRandRange(1750, 2250);
-				const float HeightCap = FMath::Clamp(23000.0f - Dist * 0.34f, 4200.0f, 23000.0f);
-				const float H = Rand.FRandRange(HeightCap * 0.45f, HeightCap);
-				const int32 StyleIndex = BuildingIndex % 10;
-				const FLinearColor Col = TowerCols[StyleIndex];
-				++BuildingIndex;
-				float Bx = Cx + Ox;
-				const float By = Cy + Oy;
-				// Keep towers clear of the river channel and embankments.
-				if (Bx < RiverX)
-				{
-					Bx = FMath::Min(Bx, RiverX - RiverHalfWidth - 800.0f - W * 0.5f);
-				}
-				else
-				{
-					Bx = FMath::Max(Bx, RiverX + RiverHalfWidth + 800.0f + W * 0.5f);
-				}
-
-				// Main shaft, then setback tiers on tall towers
-				// (Empire-State / Chicago-tower style massing).
-				const float Tier1H = (H > 11000.0f) ? H * 0.62f : H;
-				Box(FVector(Bx, By, Tier1H * 0.5f), FVector(W, D, Tier1H), Col);
-				float TopZ = Tier1H;
-				float TopW = W, TopD = D;
-				if (H > 11000.0f)
-				{
-					const float Tier2H = H * 0.26f;
-					TopW = W * 0.74f; TopD = D * 0.74f;
-					Box(FVector(Bx, By, Tier1H + Tier2H * 0.5f),
-						FVector(TopW, TopD, Tier2H), Col);
-					TopZ = Tier1H + Tier2H;
-					const float Tier3H = H - TopZ;
-					TopW = W * 0.5f; TopD = D * 0.5f;
-					Box(FVector(Bx, By, TopZ + Tier3H * 0.5f),
-						FVector(TopW, TopD, Tier3H), Col);
-					TopZ = H;
-				}
-				// Roof cap, rooftop boxes, water tower or antenna.
-				Box(FVector(Bx, By, TopZ + 40), FVector(TopW * 0.94f, TopD * 0.94f, 80), MetalDark);
-				Box(FVector(Bx + TopW * 0.2f, By - TopD * 0.18f, TopZ + 190),
-					FVector(420, 380, 220), MetalMid);
-				if (H > 15000.0f)
-				{
-					Cyl(FVector(Bx, By, TopZ + 850), 26, 1700, MetalMid,
-						FRotator::ZeroRotator, false, false);
-					Sph(FVector(Bx, By, TopZ + 1720), 60, TrainStripe, false, false);
-				}
-				else if (Rand.RandRange(0, 2) == 0)
-				{
-					Cyl(FVector(Bx - TopW * 0.26f, By + TopD * 0.24f, TopZ + 330),
-						300, 420, BrickDark);
-					AddInstance(ConeMesh, FVector(Bx - TopW * 0.26f, By + TopD * 0.24f, TopZ + 650),
-						FVector(360, 360, 240), MetalDark, FRotator::ZeroRotator, false, true);
-				}
-				// Modular facades (v0.1.3) on every tier, style by
-				// building seed: glass / stone / brick / modern slab.
-				const int32 FacadeStyle = (StyleIndex == 5 || StyleIndex == 6) ? 2
-					: (StyleIndex == 3 || StyleIndex == 4 || StyleIndex == 9) ? 1
-					: (StyleIndex == 7) ? 3 : 0;
-				AddFacade(Bx, By, W, D, 0.0f, Tier1H, FacadeStyle, true, Rand);
-				if (H > 11000.0f)
-				{
-					AddFacade(Bx, By, W * 0.74f, D * 0.74f, Tier1H, H * 0.26f,
-						FacadeStyle, false, Rand);
-					AddFacade(Bx, By, W * 0.5f, D * 0.5f, Tier1H + H * 0.26f,
-						H - Tier1H - H * 0.26f, FacadeStyle, false, Rand);
-				}
-			}
-
-			// Street lamps at block corners (downtown only, perf).
-			if (Dist < 33000.0f)
-			{
-				for (int32 C = 0; C < 4; ++C)
-				{
-					const float Sx = Cx + ((C % 2 == 0) ? -2480.0f : 2480.0f);
-					const float Sy = Cy + ((C < 2) ? -2480.0f : 2480.0f);
-					Cyl(FVector(Sx, Sy, 340), 20, 680, MetalDark,
-						FRotator::ZeroRotator, false, false);
-					Sph(FVector(Sx, Sy, 710), 46, WindowWarm, false, false);
-				}
-			}
+		// Main shaft, then setback tiers on tall towers.
+		const float Tier1H = (H > 11000.0f) ? H * 0.62f : H;
+		Box(FVector(Bx, By, Tier1H * 0.5f), FVector(W, D, Tier1H), Col,
+			FRotator::ZeroRotator, true, true, ShaftSurface);
+		float TopZ = Tier1H;
+		float TopW = W, TopD = D;
+		if (H > 11000.0f)
+		{
+			const float Tier2H = H * 0.26f;
+			TopW = W * 0.74f; TopD = D * 0.74f;
+			Box(FVector(Bx, By, Tier1H + Tier2H * 0.5f),
+				FVector(TopW, TopD, Tier2H), Col,
+				FRotator::ZeroRotator, true, true, ShaftSurface);
+			TopZ = Tier1H + Tier2H;
+			const float Tier3H = H - TopZ;
+			TopW = W * 0.5f; TopD = D * 0.5f;
+			Box(FVector(Bx, By, TopZ + Tier3H * 0.5f),
+				FVector(TopW, TopD, Tier3H), Col,
+				FRotator::ZeroRotator, true, true, ShaftSurface);
+			TopZ = H;
+		}
+		// Roof cap, rooftop boxes, water tower or antenna.
+		Box(FVector(Bx, By, TopZ + 40), FVector(TopW * 0.94f, TopD * 0.94f, 80),
+			MetalDark, FRotator::ZeroRotator, true, true, ESurface::Roof);
+		Box(FVector(Bx + TopW * 0.2f, By - TopD * 0.18f, TopZ + 190),
+			FVector(420, 380, 220), MetalMid,
+			FRotator::ZeroRotator, true, true, ESurface::Metal);
+		if (H > 15000.0f)
+		{
+			Cyl(FVector(Bx, By, TopZ + 850), 26, 1700, MetalMid,
+				FRotator::ZeroRotator, false, false);
+			Sph(FVector(Bx, By, TopZ + 1720), 60, TrainStripe, false, false);
+		}
+		else if (Rand.RandRange(0, 2) == 0)
+		{
+			Cyl(FVector(Bx - TopW * 0.26f, By + TopD * 0.24f, TopZ + 330),
+				300, 420, BrickDark, FRotator::ZeroRotator,
+				true, true, ESurface::Brick);
+			AddInstance(ConeMesh, FVector(Bx - TopW * 0.26f, By + TopD * 0.24f, TopZ + 650),
+				FVector(360, 360, 240), MetalDark, FRotator::ZeroRotator, false, true,
+				ESurface::Roof);
+		}
+		// Modular facades (v0.1.3) on every tier.
+		AddFacade(Bx, By, W, D, 0.0f, Tier1H, FacadeStyle, true, Rand);
+		if (H > 11000.0f)
+		{
+			AddFacade(Bx, By, W * 0.74f, D * 0.74f, Tier1H, H * 0.26f,
+				FacadeStyle, false, Rand);
+			AddFacade(Bx, By, W * 0.5f, D * 0.5f, Tier1H + H * 0.26f,
+				H - Tier1H - H * 0.26f, FacadeStyle, false, Rand);
 		}
 	}
 
-	// Backdrop skyline ring outside the playable bounds, no collision,
-	// no shadows: the city feels like it keeps going into the haze.
-	for (int32 i = 0; i < 90; ++i)
+	// Street lamps at block corners.
+	for (int32 C = 0; C < 4; ++C)
 	{
-		const float A = i * (360.0f / 90.0f) * PI / 180.0f;
-		const float R = Rand.FRandRange(56000, 72000);
-		const float Bx = FMath::Cos(A) * R;
-		const float By = FMath::Sin(A) * R;
-		const float W = Rand.FRandRange(3200, 5200);
-		const float H = Rand.FRandRange(7000, 21000);
-		Box(FVector(Bx, By, H * 0.5f), FVector(W, W, H),
-			TowerCols[i % 10], FRotator(0, Rand.FRandRange(0, 45), 0), false, false);
+		const float Sx = Cx + ((C % 2 == 0) ? -2480.0f : 2480.0f);
+		const float Sy = Cy + ((C < 2) ? -2480.0f : 2480.0f);
+		Cyl(FVector(Sx, Sy, 340), 20, 680, MetalDark,
+			FRotator::ZeroRotator, false, false);
+		Sph(FVector(Sx, Sy, 710), 46, WindowWarm, false, false);
 	}
-	UE_LOG(LogTemp, Log, TEXT("[City] modular facade instances: %d, ISM buckets: %d"),
-		FacadeInstances, Buckets.Num());
 }
 
-void ATrailerGameMode::BuildRiverAndBridges()
+void ATrailerGameMode::BuildRiverSegment(FIntPoint Coord)
 {
-	const float Extent = (GridHalf + 1) * BlockPitch;
-	// River channel running north-south through downtown, Chicago style.
-	Box(FVector(RiverX, 0, -260), FVector(RiverHalfWidth * 2, Extent * 2 + 4000, 60),
-		RiverCol, FRotator::ZeroRotator, false, false);
-	// Stone embankments / riverwalk on both banks.
-	Box(FVector(RiverX - RiverHalfWidth - 350, 0, 60),
-		FVector(700, Extent * 2, 320), Concrete);
-	Box(FVector(RiverX + RiverHalfWidth + 350, 0, 60),
-		FVector(700, Extent * 2, 320), Concrete);
-	Box(FVector(RiverX - RiverHalfWidth - 350, 0, 230),
-		FVector(760, Extent * 2, 30), PlazaCol, FRotator::ZeroRotator, true, false);
-	Box(FVector(RiverX + RiverHalfWidth + 350, 0, 230),
-		FVector(760, Extent * 2, 30), PlazaCol, FRotator::ZeroRotator, true, false);
-	// Riverwalk trees + lamps.
-	for (int32 i = -14; i <= 14; ++i)
+	// The river is an endless north-south line at x = RiverX (block
+	// column 3, inside chunk column 1). Only that chunk column builds
+	// a segment; bridges where east-west streets cross it.
+	if (Coord.X != 1)
 	{
-		const float Y = i * 3200.0f;
+		return;
+	}
+	const float CentreY = (Coord.Y * ChunkBlocks - 0.5f) * BlockPitch;
+	Box(FVector(RiverX, CentreY, -260), FVector(RiverHalfWidth * 2, ChunkSize, 60),
+		RiverCol, FRotator::ZeroRotator, false, false);
+	Box(FVector(RiverX - RiverHalfWidth - 350, CentreY, -40),
+		FVector(700, ChunkSize, 520), Concrete,
+		FRotator::ZeroRotator, true, true, ESurface::Concrete);
+	Box(FVector(RiverX + RiverHalfWidth + 350, CentreY, -40),
+		FVector(700, ChunkSize, 520), Concrete,
+		FRotator::ZeroRotator, true, true, ESurface::Concrete);
+	Box(FVector(RiverX - RiverHalfWidth - 350, CentreY, 230),
+		FVector(760, ChunkSize, 30), PlazaCol,
+		FRotator::ZeroRotator, true, false, ESurface::Concrete);
+	Box(FVector(RiverX + RiverHalfWidth + 350, CentreY, 230),
+		FVector(760, ChunkSize, 30), PlazaCol,
+		FRotator::ZeroRotator, true, false, ESurface::Concrete);
+	for (float Y = CentreY - ChunkSize * 0.5f + 1600.0f;
+		Y < CentreY + ChunkSize * 0.5f; Y += 3200.0f)
+	{
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
 			const float X = RiverX + Side * (RiverHalfWidth + 350.0f);
@@ -646,24 +1183,22 @@ void ATrailerGameMode::BuildRiverAndBridges()
 			Sph(FVector(X, Y, 800), 400, TreeGreen, false, true);
 		}
 	}
-
-	// Bridges where the east-west streets cross the river: steel deck,
-	// truss sides, towers. Streets sit at (i + 0.5) * BlockPitch.
-	for (int32 i = -GridHalf; i < GridHalf; ++i)
+	for (int32 i = Coord.Y * ChunkBlocks - 2; i <= Coord.Y * ChunkBlocks + 1; ++i)
 	{
-		const float Y = (i + 0.5f) * BlockPitch;
 		if (i % 2 != 0)
 		{
-			continue; // bridge every other street, like the real river
+			continue; // bridge every other street
 		}
+		const float Y = (i + 0.5f) * BlockPitch;
 		const float Span = RiverHalfWidth * 2 + 2400.0f;
-		Box(FVector(RiverX, Y, 250), FVector(Span, 1150, 90), SteelBlue);
+		Box(FVector(RiverX, Y, 250), FVector(Span, 1150, 90), SteelBlue,
+			FRotator::ZeroRotator, true, true, ESurface::Metal);
 		Box(FVector(RiverX, Y, 305), FVector(Span, 1000, 24), Asphalt,
-			FRotator::ZeroRotator, true, false);
+			FRotator::ZeroRotator, true, false, ESurface::Asphalt);
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
 			Box(FVector(RiverX, Y + Side * 540.0f, 620), FVector(Span, 60, 60), SteelBlue,
-				FRotator::ZeroRotator, false, true);
+				FRotator::ZeroRotator, false, true, ESurface::Metal);
 			for (int32 Post = -4; Post <= 4; ++Post)
 			{
 				Box(FVector(RiverX + Post * Span / 9.0f, Y + Side * 540.0f, 470),
@@ -673,20 +1208,25 @@ void ATrailerGameMode::BuildRiverAndBridges()
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
 			Box(FVector(RiverX + Side * (RiverHalfWidth - 500.0f), Y, 700),
-				FVector(320, 1250, 1150), Limestone);
+				FVector(320, 1250, 1150), Limestone,
+				FRotator::ZeroRotator, true, true, ESurface::Stone);
 		}
 	}
-
-	// A couple of simple tour boats moored / drifting on the river.
-	FRandomStream Rand(77);
-	for (int32 B = 0; B < 3; ++B)
+	// Tour boats only in the downtown river chunk.
+	if (Coord.Y == 0)
 	{
-		const float Y = -24000.0f + B * 21000.0f + Rand.FRandRange(-2000, 2000);
-		const float X = RiverX + (B % 2 == 0 ? -900.0f : 900.0f);
-		Box(FVector(X, Y, -120), FVector(520, 2600, 260), TrainCol);
-		Box(FVector(X, Y, 90), FVector(440, 1900, 200), GlassBlue);
-		Box(FVector(X, Y, 230), FVector(480, 2100, 60), TrainStripe,
-			FRotator::ZeroRotator, false, false);
+		FRandomStream Rand(77);
+		for (int32 B = 0; B < 3; ++B)
+		{
+			const float Y = -9000.0f + B * 9000.0f + Rand.FRandRange(-1500, 1500);
+			const float X = RiverX + (B % 2 == 0 ? -900.0f : 900.0f);
+			Box(FVector(X, Y, -120), FVector(520, 2600, 260), TrainCol,
+				FRotator::ZeroRotator, true, true, ESurface::Metal);
+			Box(FVector(X, Y, 90), FVector(440, 1900, 200), GlassBlue,
+				FRotator::ZeroRotator, true, true, ESurface::Glass);
+			Box(FVector(X, Y, 230), FVector(480, 2100, 60), TrainStripe,
+				FRotator::ZeroRotator, false, false);
+		}
 	}
 }
 
@@ -703,17 +1243,17 @@ void ATrailerGameMode::BuildElevatedLoop()
 		Box(FVector(Side * LoopHalf - 200, 0, Z), FVector(80, LoopHalf * 2, 90), MetalDark);
 		Box(FVector(Side * LoopHalf + 200, 0, Z), FVector(80, LoopHalf * 2, 90), MetalDark);
 		Box(FVector(0, Side * LoopHalf, Z - 70), FVector(LoopHalf * 2, 620, 50), MetalMid,
-			FRotator::ZeroRotator, false, true);
+			FRotator::ZeroRotator, false, true, ESurface::Metal);
 		Box(FVector(Side * LoopHalf, 0, Z - 70), FVector(620, LoopHalf * 2, 50), MetalMid,
-			FRotator::ZeroRotator, false, true);
+			FRotator::ZeroRotator, false, true, ESurface::Metal);
 	}
 	for (int32 i = -5; i <= 5; ++i)
 	{
 		const float P = i * 3000.0f;
-		Cyl(FVector(P, -LoopHalf, Z * 0.5f), 110, Z, Concrete);
-		Cyl(FVector(P, LoopHalf, Z * 0.5f), 110, Z, Concrete);
-		Cyl(FVector(-LoopHalf, P, Z * 0.5f), 110, Z, Concrete);
-		Cyl(FVector(LoopHalf, P, Z * 0.5f), 110, Z, Concrete);
+		Cyl(FVector(P, -LoopHalf, Z * 0.5f), 110, Z, Concrete, FRotator::ZeroRotator, true, true, ESurface::Concrete);
+		Cyl(FVector(P, LoopHalf, Z * 0.5f), 110, Z, Concrete, FRotator::ZeroRotator, true, true, ESurface::Concrete);
+		Cyl(FVector(-LoopHalf, P, Z * 0.5f), 110, Z, Concrete, FRotator::ZeroRotator, true, true, ESurface::Concrete);
+		Cyl(FVector(LoopHalf, P, Z * 0.5f), 110, Z, Concrete, FRotator::ZeroRotator, true, true, ESurface::Concrete);
 	}
 	// Corner stations: platform + canopy + stairs block.
 	for (int32 Sx = -1; Sx <= 1; Sx += 2)
@@ -722,8 +1262,8 @@ void ATrailerGameMode::BuildElevatedLoop()
 		{
 			const float X = Sx * LoopHalf;
 			const float Y = Sy * LoopHalf;
-			Box(FVector(X, Y, Z + 60), FVector(2600, 2600, 70), Concrete);
-			Box(FVector(X, Y, Z + 560), FVector(2400, 2400, 60), SteelBlue);
+			Box(FVector(X, Y, Z + 60), FVector(2600, 2600, 70), Concrete, FRotator::ZeroRotator, true, true, ESurface::Concrete);
+			Box(FVector(X, Y, Z + 560), FVector(2400, 2400, 60), SteelBlue, FRotator::ZeroRotator, true, true, ESurface::Metal);
 			for (int32 Px = -1; Px <= 1; Px += 2)
 			{
 				for (int32 Py = -1; Py <= 1; Py += 2)
@@ -732,7 +1272,7 @@ void ATrailerGameMode::BuildElevatedLoop()
 						40, 500, MetalDark, FRotator::ZeroRotator, false, false);
 				}
 			}
-			Box(FVector(X + Sx * 1700.0f, Y, Z * 0.5f), FVector(700, 900, Z), BrickCol);
+			Box(FVector(X + Sx * 1700.0f, Y, Z * 0.5f), FVector(700, 900, Z), BrickCol, FRotator::ZeroRotator, true, true, ESurface::Brick);
 		}
 	}
 
@@ -741,11 +1281,11 @@ void ATrailerGameMode::BuildElevatedLoop()
 	for (int32 Car = 0; Car < 4; ++Car)
 	{
 		AStaticMeshActor* Body = SpawnMovableBox(FVector(0, -LoopHalf, Z + 260),
-			FVector(1500, 340, 340), TrainCol);
+			FVector(1500, 340, 340), TrainCol, ESurface::Metal);
 		AStaticMeshActor* Stripe = SpawnMovableBox(FVector(0, -LoopHalf, Z + 330),
 			FVector(1510, 350, 90), TrainStripe);
 		AStaticMeshActor* Windows = SpawnMovableBox(FVector(0, -LoopHalf, Z + 395),
-			FVector(1420, 352, 85), GlassBlue);
+			FVector(1420, 352, 85), GlassBlue, ESurface::Glass);
 		if (Stripe) Stripe->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		if (Windows) Windows->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		TrainParts.Add(Body);
@@ -839,11 +1379,36 @@ void ATrailerGameMode::BuildTraffic()
 
 void ATrailerGameMode::UpdateTraffic(float DeltaSeconds)
 {
+	// Cars recycle around the player, so traffic exists wherever he
+	// is in the endless city, not just downtown. Lanes snap to the
+	// global road grid ((n + 0.5) * BlockPitch) near the player.
+	FVector PlayerLoc = FVector::ZeroVector;
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+	{
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			PlayerLoc = Pawn->GetActorLocation();
+		}
+	}
 	for (FCar& Car : Cars)
 	{
 		Car.Pos += Car.Speed * DeltaSeconds;
-		if (Car.Pos > 45500.0f) Car.Pos = -45500.0f;
-		if (Car.Pos < -45500.0f) Car.Pos = 45500.0f;
+		const float Centre = Car.bAlongY ? PlayerLoc.Y : PlayerLoc.X;
+		const float Other = Car.bAlongY ? PlayerLoc.X : PlayerLoc.Y;
+		if (Car.Pos > Centre + 48000.0f || Car.Pos < Centre - 48000.0f
+			|| FMath::Abs(Car.Lane - Other) > 52000.0f)
+		{
+			// Respawn on the far side, on a road near the player.
+			Car.Pos = Centre + (Car.Speed > 0.0f ? -46000.0f : 46000.0f);
+			const int32 Road = FMath::RoundToInt(Other / BlockPitch - 0.5f)
+				+ TrafficRand.RandRange(-3, 3);
+			const float LaneOff = (Car.Speed > 0.0f) ? -420.0f : 420.0f;
+			Car.Lane = (Road + 0.5f) * BlockPitch + LaneOff;
+			if (!Car.bAlongY && FMath::Abs(Car.Pos - RiverX) < RiverHalfWidth + 1500.0f)
+			{
+				Car.Pos = RiverX - RiverHalfWidth - 4000.0f;
+			}
+		}
 		// East-west cars turn around at the river instead of driving in.
 		if (!Car.bAlongY && FMath::Abs(Car.Pos - RiverX) < RiverHalfWidth + 600.0f)
 		{
@@ -954,12 +1519,13 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 	{
 		BannerTimer = FMath::Max(0.0f, BannerTimer - DeltaSeconds);
 	}
+	UpdateChunks(false); // at most one new chunk per tick
 	UpdateTrain(DeltaSeconds);
 	UpdateTraffic(DeltaSeconds);
 }
 
 // ---------------------------------------------------------------------
-// In-Unreal updater (v0.1.2, still current). U checks GitHub; U again downloads the
+// In-Unreal updater (v0.1.2, API manifest since v0.1.4). U checks GitHub; U again downloads the
 // repo zip and copies Source/Config/Content/updates over this project
 // (old Source/Config backed up to Saved/Update/ first; Binaries,
 // Intermediate, Saved and .git are never touched). The compiled module
@@ -977,7 +1543,7 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 
-const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.4");
+const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.5");
 
 namespace
 {

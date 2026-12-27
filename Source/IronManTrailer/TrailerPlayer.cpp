@@ -163,7 +163,7 @@ void ATrailerPlayer::ApplyQuality()
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.ViewDistanceQuality 1"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.VolumetricFog.GridSizeZ 32"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.ScreenPercentage 75"));
-		if (GM) GM->QualityLabel = TEXT("Low (F2 to change)");
+		if (GM) { GM->QualityLabel = TEXT("Low (F2 to change)"); GM->SetChunkRadius(1); }
 	}
 	else if (QualityTier == 1)
 	{
@@ -173,7 +173,7 @@ void ATrailerPlayer::ApplyQuality()
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.ViewDistanceQuality 2"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.VolumetricFog.GridSizeZ 64"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.ScreenPercentage 90"));
-		if (GM) GM->QualityLabel = TEXT("Medium (F2 to change)");
+		if (GM) { GM->QualityLabel = TEXT("Medium (F2 to change)"); GM->SetChunkRadius(2); }
 	}
 	else
 	{
@@ -183,7 +183,7 @@ void ATrailerPlayer::ApplyQuality()
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.ViewDistanceQuality 3"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.VolumetricFog.GridSizeZ 96"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.ScreenPercentage 100"));
-		if (GM) GM->QualityLabel = TEXT("High (F2 to change)");
+		if (GM) { GM->QualityLabel = TEXT("High (F2 to change)"); GM->SetChunkRadius(2); }
 	}
 }
 
@@ -396,10 +396,8 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 		}
 	}
 
-	// City bounds.
+	// Endless city: no X/Y bounds, only floor and ceiling.
 	FVector Loc = GetActorLocation();
-	Loc.X = FMath::Clamp(Loc.X, -ATrailerGameMode::CityHalf, ATrailerGameMode::CityHalf);
-	Loc.Y = FMath::Clamp(Loc.Y, -ATrailerGameMode::CityHalf, ATrailerGameMode::CityHalf);
 	Loc.Z = FMath::Clamp(Loc.Z, 105.0f, ATrailerGameMode::CityCeiling);
 	SetActorLocation(Loc);
 

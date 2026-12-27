@@ -1,5 +1,5 @@
 {
-  "version": "0.1.4",
+  "version": "0.1.5",
   "url": "https://github.com/Darkskull2071/iron-man-unreal/archive/refs/heads/main.zip",
-  "notes": "Updater via GitHub API + modular facades. Press U, U again to install, then restart Unreal and rebuild."
+  "notes": "PBR textures + endless city. Press U, U again to install, then restart Unreal and rebuild."
 }

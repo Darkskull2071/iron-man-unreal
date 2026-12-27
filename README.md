@@ -1,4 +1,4 @@
-# Iron Man Game Unreal v0.1.4 (Big City + modular facades)
+# Iron Man Game Unreal v0.1.5 (Endless city + PBR textures)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -11,6 +11,29 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
+
+## What's new in v0.1.5 (PBR textures + endless city)
+
+- **Endless city:** the fixed ~900 m downtown is now deterministic
+  240 m chunks (4x4 blocks) generated around the player — walk or fly
+  forever in any direction, new blocks appear ahead, old ones despawn
+  behind (one chunk built per tick, no ring-wide hitch). Streets line
+  up across chunk boundaries on the global grid; revisiting a chunk
+  rebuilds it identically (per-block seed). Downtown keeps the plaza
+  spawn, elevated loop + running train; the river now runs endless
+  north-south with bridges. Secondary skylines keep appearing from a
+  smooth height field, parks scatter ~6% of blocks, traffic recycles
+  around the player. Low (F2) loads a 3x3 chunk ring, Medium/High 5x5.
+- **PBR textures, procedural, no binary assets:** albedo + normal +
+  roughness maps generated in code at Play for glass, stone, brick,
+  concrete, asphalt, sidewalk, roof, metal and grass, sampled by one
+  parameterized parent material built in code (editor/PIE — how this
+  is played) with per-surface roughness/metallic/UV repeat, tinted by
+  the existing colour palette. Modular facade panels stay on top.
+  Packaged builds (no editor material compiler) fall back to the flat
+  colour buckets with PBR scalars.
+- Design otherwise unchanged: plain base player, no suit/combat;
+  controls unchanged; updater via GitHub API (U, U again, restart).
 
 ## What's new in v0.1.4 (updater via GitHub API)
 
@@ -86,12 +109,11 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 
 ## What's in it
 
-- **Big dense downtown, ~900 m across:** tight Manhattan-style grid of
+- **Endless dense city:** tight Manhattan-style grid of
   avenues and streets, hundreds of towers (glass, limestone, brick,
   concrete) with setback tiers, antennas, water towers, rooftop boxes,
   modular facades (window panels, piers, floor bands, storefronts with awnings). Tallest in the core (~230 m),
-  stepping down toward the edges, with a backdrop skyline ring fading
-  into the haze so the city feels like it keeps going.
+  with secondary skylines further out — it genuinely keeps going.
 - **Chicago flavour:** a river cutting through downtown with stone
   embankments, a tree-lined riverwalk, steel truss bridges with
   limestone towers, tour boats, and an **elevated loop train** circling
@@ -111,10 +133,12 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 
 Built to run on the Ally Z1 first, look pretty second:
 
-- **Instanced geometry:** the whole city is a handful of
-  instanced-static-mesh components (one per colour), so thousands of
-  buildings, windows, lamps and road markings cost a few draw calls.
-  Only the 4 train cars are individual movable actors.
+- **Instanced geometry:** each 240 m chunk is its own set of
+  instanced-static-mesh buckets (one per colour/surface), so a chunk
+  despawns as one actor. That is more draw calls than the old single
+  city actor (~25 buckets x 9 chunks on Low) — the price of endless —
+  still instanced, still no per-building actors. Only the 4 train
+  cars are individual movable actors.
 - **Lumen GI/reflections OFF, virtual shadow maps OFF, Nanite off**
   (project settings + console variables).
 - **One directional light**, shadow distance capped at ~220 m,
@@ -154,14 +178,15 @@ Built to run on the Ally Z1 first, look pretty second:
 
 ## Honest status
 
-- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.4 is
+- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.5 is
   statically audited only (braces, includes, UE 5.9 API patterns). First
   Play on the Ally is the real test — send a screenshot of any compile
   error, black screen, or weird lighting and it gets fixed from there.
 - The Windows SDK / C++ workload finished installing (confirmed in the
   2026-12-27 build log); v0.1.0 then failed only on the SkyAtmosphere
-  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 added the updater + city mobility fix; v0.1.3 added modular facades; v0.1.4 switches the updater to the GitHub API. Compile, facade look/perf, and the U-key update from v0.1.2 are the pending tests.
+  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 added the updater + city mobility fix; v0.1.3 added modular facades; v0.1.4 switches the updater to the GitHub API; v0.1.5 adds endless chunks + procedural PBR. Compile, chunk streaming/perf, PBR look, and the U-key update are the pending tests.
 - Expect the editor itself to be heavy on the Z1. Play-in-editor on Low,
   720p–1080p, is the realistic target; a packaged build would run better.
-- Materials are flat colours on basic shapes — the look comes from
-  lighting, fog and density, not textures.
+- PBR textures are procedural and generated at Play; if the parent
+  material fails to build on the Ally, surfaces fall back to flat
+  colours and the log says so (`[PBR] ...`).
