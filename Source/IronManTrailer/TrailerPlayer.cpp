@@ -269,6 +269,10 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 	}
 	bPrevRestart = bRestartKey;
 
+	const bool bUpdateKey = PC->IsInputKeyDown(EKeys::U);
+	if (bUpdateKey && !bPrevUpdate) GM->OnUpdateKey();
+	bPrevUpdate = bUpdateKey;
+
 	const bool bMuteKey = PC->IsInputKeyDown(EKeys::M);
 	if (bMuteKey && !bPrevMute) GM->bMuted = !GM->bMuted;
 	bPrevMute = bMuteKey;

@@ -11,7 +11,9 @@ public class IronManTrailer : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
-			"InputCore"
+			"InputCore",
+			"HTTP",
+			"Json"
 		});
 	}
 }

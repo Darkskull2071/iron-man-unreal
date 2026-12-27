@@ -98,8 +98,9 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Iron Man Game Unreal v0.1.1 - WASD walk, Shift sprint, Space jump, F fly");
+	BannerText = TEXT("Iron Man Game Unreal v0.1.2 - WASD walk, Shift sprint, Space jump, F fly, U update");
 	BannerTimer = 9.0f;
+	CheckForUpdate(); // silent auto-check; banner only if an update exists
 }
 
 UMaterialInstanceDynamic* ATrailerGameMode::MaterialFor(const FLinearColor& Color)
@@ -843,4 +844,282 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 	}
 	UpdateTrain(DeltaSeconds);
 	UpdateTraffic(DeltaSeconds);
+}
+
+// ---------------------------------------------------------------------
+// In-Unreal updater (v0.1.2). U checks GitHub; U again downloads the
+// repo zip and copies Source/Config/Content/updates over this project
+// (old Source/Config backed up to Saved/Update/ first; Binaries,
+// Intermediate, Saved and .git are never touched). The compiled module
+// cannot replace itself, so after installing Tucker closes Unreal,
+// reopens the .uproject and says Yes to rebuild. That restart is the
+// honest last step - everything before it happens in-game.
+// ---------------------------------------------------------------------
+
+#include "HttpModule.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+
+const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.2");
+
+namespace
+{
+	// Numeric dotted-version compare: >0 if A is newer than B.
+	int32 CompareVersions(const FString& A, const FString& B)
+	{
+		TArray<FString> PartsA, PartsB;
+		A.ParseIntoArray(PartsA, TEXT("."));
+		B.ParseIntoArray(PartsB, TEXT("."));
+		const int32 Count = FMath::Max(PartsA.Num(), PartsB.Num());
+		for (int32 i = 0; i < Count; ++i)
+		{
+			const int32 NumA = i < PartsA.Num() ? FCString::Atoi(*PartsA[i]) : 0;
+			const int32 NumB = i < PartsB.Num() ? FCString::Atoi(*PartsB[i]) : 0;
+			if (NumA != NumB)
+			{
+				return NumA > NumB ? 1 : -1;
+			}
+		}
+		return 0;
+	}
+
+	FString PsQuote(const FString& Path)
+	{
+		// Single-quoted PowerShell literal; double any embedded quote.
+		return TEXT("'") + Path.Replace(TEXT("'"), TEXT("''")) + TEXT("'");
+	}
+}
+
+void ATrailerGameMode::SetUpdateStatus(const FString& Text, float BannerSeconds)
+{
+	UpdateStatus = Text;
+	if (BannerSeconds > 0.0f)
+	{
+		BannerText = Text;
+		BannerTimer = BannerSeconds;
+	}
+	UE_LOG(LogTemp, Log, TEXT("[Updater] %s"), *Text);
+}
+
+void ATrailerGameMode::OnUpdateKey()
+{
+	if (UpdateState == 2)
+	{
+		InstallUpdate();
+	}
+	else if (UpdateState == 1 || UpdateState == 3)
+	{
+		// Already checking/downloading; ignore extra presses.
+	}
+	else
+	{
+		CheckForUpdate();
+	}
+}
+
+void ATrailerGameMode::CheckForUpdate()
+{
+	UpdateState = 1;
+	SetUpdateStatus(TEXT("Checking for updates..."));
+
+	// raw.githubusercontent follows the redirect if the repo is renamed
+	// to Iron-Man-Game-Unreal; the timestamp defeats CDN caching.
+	const FString Url = FString::Printf(
+		TEXT("https://raw.githubusercontent.com/Darkskull2071/iron-man-unreal/main/updates/latest.json?t=%lld"),
+		static_cast<long long>(FDateTime::UtcNow().ToUnixTimestamp()));
+
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+	Request->SetURL(Url);
+	Request->SetVerb(TEXT("GET"));
+	Request->SetHeader(TEXT("User-Agent"), TEXT("IronManGameUnreal-Updater"));
+	Request->OnProcessRequestComplete().BindUObject(this, &ATrailerGameMode::OnManifestResponse);
+	if (!Request->ProcessRequest())
+	{
+		UpdateState = 0;
+		SetUpdateStatus(TEXT("Update check failed to start - press U to retry"), 6.0f);
+	}
+}
+
+void ATrailerGameMode::OnManifestResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
+{
+	if (!bWasSuccessful || !Response.IsValid() || Response->GetResponseCode() != 200)
+	{
+		UpdateState = 0;
+		SetUpdateStatus(FString::Printf(TEXT("Update check failed (HTTP %d) - press U to retry"),
+			Response.IsValid() ? Response->GetResponseCode() : 0), 6.0f);
+		return;
+	}
+
+	TSharedPtr<FJsonObject> Json;
+	const TSharedRef<TJsonReader<TCHAR>> Reader =
+		TJsonReaderFactory<TCHAR>::Create(Response->GetContentAsString());
+	if (!FJsonSerializer::Deserialize(Reader, Json) || !Json.IsValid())
+	{
+		UpdateState = 0;
+		SetUpdateStatus(TEXT("Update check failed (bad manifest) - press U to retry"), 6.0f);
+		return;
+	}
+
+	FString Latest, Url;
+	Json->TryGetStringField(TEXT("version"), Latest);
+	Json->TryGetStringField(TEXT("url"), Url);
+	if (Latest.IsEmpty())
+	{
+		UpdateState = 0;
+		SetUpdateStatus(TEXT("Update check failed (no version) - press U to retry"), 6.0f);
+		return;
+	}
+	if (Url.IsEmpty())
+	{
+		Url = TEXT("https://github.com/Darkskull2071/iron-man-unreal/archive/refs/heads/main.zip");
+	}
+
+	if (CompareVersions(Latest, GameVersion) > 0)
+	{
+		UpdateState = 2;
+		PendingVersion = Latest;
+		PendingUrl = Url;
+		SetUpdateStatus(FString::Printf(
+			TEXT("Update v%s available (you have v%s) - press U to install"),
+			*Latest, GameVersion), 14.0f);
+	}
+	else
+	{
+		UpdateState = 0;
+		SetUpdateStatus(FString::Printf(TEXT("Up to date (v%s) - [U] check again"), GameVersion));
+	}
+}
+
+void ATrailerGameMode::InstallUpdate()
+{
+	UpdateState = 3;
+	SetUpdateStatus(FString::Printf(TEXT("Downloading update v%s..."), *PendingVersion), 8.0f);
+
+	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+	Request->SetURL(PendingUrl);
+	Request->SetVerb(TEXT("GET"));
+	Request->SetHeader(TEXT("User-Agent"), TEXT("IronManGameUnreal-Updater"));
+	Request->OnRequestProgress64().BindUObject(this, &ATrailerGameMode::OnZipProgress);
+	Request->OnProcessRequestComplete().BindUObject(this, &ATrailerGameMode::OnZipResponse);
+	if (!Request->ProcessRequest())
+	{
+		UpdateState = 2;
+		SetUpdateStatus(TEXT("Download failed to start - press U to retry"), 6.0f);
+	}
+}
+
+void ATrailerGameMode::OnZipProgress(FHttpRequestPtr Request, uint64 BytesSent, uint64 BytesReceived)
+{
+	int64 Total = 0;
+	if (Request.IsValid() && Request->GetResponse().IsValid())
+	{
+		Total = FCString::Atoi64(*Request->GetResponse()->GetHeader(TEXT("Content-Length")));
+	}
+	if (Total > 0)
+	{
+		const int32 Percent = static_cast<int32>(
+			FMath::Clamp(static_cast<double>(BytesReceived) * 100.0 / static_cast<double>(Total), 0.0, 100.0));
+		UpdateStatus = FString::Printf(TEXT("Downloading update v%s... %d%%"), *PendingVersion, Percent);
+	}
+	else
+	{
+		UpdateStatus = FString::Printf(TEXT("Downloading update v%s... %lld KB"),
+			*PendingVersion, static_cast<long long>(BytesReceived / 1024));
+	}
+}
+
+void ATrailerGameMode::OnZipResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful)
+{
+	if (!bWasSuccessful || !Response.IsValid() || Response->GetResponseCode() != 200
+		|| Response->GetContent().Num() == 0)
+	{
+		UpdateState = 2;
+		SetUpdateStatus(FString::Printf(TEXT("Download failed (HTTP %d) - press U to retry"),
+			Response.IsValid() ? Response->GetResponseCode() : 0), 6.0f);
+		return;
+	}
+
+	const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	const FString UpdateDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir())
+		/ TEXT("Update");
+	IFileManager::Get().MakeDirectory(*UpdateDir, true);
+
+	const FString ZipPath = UpdateDir / TEXT("update.zip");
+	if (!FFileHelper::SaveArrayToFile(Response->GetContent(), *ZipPath))
+	{
+		UpdateState = 2;
+		SetUpdateStatus(TEXT("Install failed (could not save zip) - press U to retry"), 6.0f);
+		return;
+	}
+
+	// PowerShell does the extract + copy: Expand-Archive handles the
+	// GitHub archive top folder (iron-man-unreal-main/), the backup
+	// keeps the old Source/Config, and only project files are copied -
+	// Binaries/Intermediate/Saved/.git are preserved.
+	const FString ExtractDir = UpdateDir / TEXT("extract");
+	const FString BackupDir = UpdateDir / FString::Printf(TEXT("backup-%s"), GameVersion);
+	const FString Script = FString::Printf(TEXT(
+		"$ErrorActionPreference = 'Stop'\n"
+		"try {\n"
+		"  $zip = %s; $extract = %s; $proj = %s; $backup = %s\n"
+		"  if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }\n"
+		"  Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force\n"
+		"  $src = $extract\n"
+		"  if (-not (Test-Path (Join-Path $src 'Source'))) {\n"
+		"    $d = Get-ChildItem $src -Directory | Select-Object -First 1\n"
+		"    if ($d) { $src = $d.FullName }\n"
+		"  }\n"
+		"  if (-not (Test-Path (Join-Path $src 'Source'))) { throw 'No Source folder in update zip' }\n"
+		"  New-Item -ItemType Directory -Force -Path $backup | Out-Null\n"
+		"  foreach ($i in @('Source','Config')) {\n"
+		"    $s = Join-Path $proj $i\n"
+		"    if (Test-Path $s) { Copy-Item $s -Destination $backup -Recurse -Force }\n"
+		"  }\n"
+		"  foreach ($i in @('Source','Config','Content','updates','README.md','IronManTrailer.uproject')) {\n"
+		"    $s = Join-Path $src $i\n"
+		"    if (Test-Path $s) { Copy-Item $s -Destination $proj -Recurse -Force }\n"
+		"  }\n"
+		"  exit 0\n"
+		"} catch { Write-Error $_; exit 1 }\n"),
+		*PsQuote(ZipPath), *PsQuote(ExtractDir), *PsQuote(ProjectDir), *PsQuote(BackupDir));
+
+	const FString ScriptPath = UpdateDir / TEXT("install-update.ps1");
+	if (!FFileHelper::SaveStringToFile(Script, *ScriptPath,
+		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		UpdateState = 2;
+		SetUpdateStatus(TEXT("Install failed (could not write script) - press U to retry"), 6.0f);
+		return;
+	}
+
+	SetUpdateStatus(FString::Printf(TEXT("Installing update v%s..."), *PendingVersion), 8.0f);
+
+	// Blocks briefly (the zip is tiny); exit code is the verdict.
+	int32 ReturnCode = -1;
+	FString StdOut, StdErr;
+	const FString Args = FString::Printf(
+		TEXT("-NoProfile -ExecutionPolicy Bypass -File \"%s\""), *ScriptPath);
+	const bool bRan = FPlatformProcess::ExecProcess(
+		TEXT("powershell.exe"), *Args, &ReturnCode, &StdOut, &StdErr);
+
+	if (bRan && ReturnCode == 0)
+	{
+		UpdateState = 4;
+		SetUpdateStatus(FString::Printf(
+			TEXT("Update v%s installed - close Unreal, reopen the project, Yes to rebuild"),
+			*PendingVersion), 20.0f);
+	}
+	else
+	{
+		UpdateState = 2;
+		SetUpdateStatus(FString::Printf(
+			TEXT("Install failed (code %d) - press U to retry; backup in Saved/Update"),
+			ReturnCode), 10.0f);
+		UE_LOG(LogTemp, Error, TEXT("[Updater] PowerShell failed (%d): %s"), ReturnCode, *StdErr);
+	}
 }

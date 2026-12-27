@@ -28,7 +28,12 @@ void ATrailerHUD::DrawHUD()
 	const FColor Gold(255, 190, 90);
 	const FColor Pale(205, 215, 228);
 
-	DrawText(TEXT("IRON MAN GAME UNREAL v0.1.1"), Gold, 28, 20, Small, 1.1f);
+	DrawText(TEXT("IRON MAN GAME UNREAL v0.1.2"), Gold, 28, 20, Small, 1.1f);
+
+	if (!GM->UpdateStatus.IsEmpty())
+	{
+		DrawText(GM->UpdateStatus, Pale, 28, 78, Small, 1.0f);
+	}
 
 	if (APlayerController* PC = GetOwningPlayerController())
 	{
@@ -51,7 +56,7 @@ void ATrailerHUD::DrawHUD()
 		DrawText(GM->BannerText, Gold, W * 0.5f - TextW * 0.5f, H * 0.14f, Large, 1.4f);
 	}
 
-	DrawText(FString::Printf(TEXT("Quality: %s   [M] mute   [R] restart"), *GM->QualityLabel),
+	DrawText(FString::Printf(TEXT("Quality: %s   [U] update   [M] mute   [R] restart"), *GM->QualityLabel),
 		Pale, 28, H - 36, Small, 1.0f);
 	DrawText(TEXT("WASD move   Shift sprint / fast fly   Space jump / up   Ctrl down"),
 		Pale, W - 620, H - 64, Small, 1.0f);

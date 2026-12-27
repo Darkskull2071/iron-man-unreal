@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
 #include "TrailerGameMode.generated.h"
 
 class AStaticMeshActor;
@@ -12,7 +14,7 @@ class UMaterialInstanceDynamic;
 class UInstancedStaticMeshComponent;
 class UAudioComponent;
 
-// Brand-new Unreal project (v0.1.1), separate from the Unity cave game and
+// Brand-new Unreal project (v0.1.2), separate from the Unity cave game and
 // from the older Unreal cave experiment. Tucker's direction for the start:
 // JUST a big city, Chicago / New York style (dense downtown skyscrapers,
 // tight avenues, elevated loop train, river with bridges), with a plain
@@ -41,6 +43,14 @@ public:
 
 	void PlaySfx(int32 Kind); // 0 jump 1 land 2 fly toggle
 
+	// In-Unreal updater (v0.1.2): U checks GitHub, U again installs.
+	// Install copies new Source/Config/Content over the project (backup
+	// first); Tucker then restarts Unreal and rebuilds - a compiled
+	// module cannot hot-swap itself.
+	static const TCHAR* const GameVersion; // defined in TrailerGameMode.cpp
+	FString UpdateStatus = TEXT("[U] check for updates");
+	void OnUpdateKey();
+
 	// City bounds (cm). Downtown is centred on origin, ~900 m across.
 	static constexpr float CityHalf = 45000.0f;
 	static constexpr float CityCeiling = 30000.0f;
@@ -57,6 +67,16 @@ private:
 		float Pos = 0.0f;         // position along the driving axis
 		float Speed = 900.0f;     // cm/s, signed by direction
 	};
+
+	void CheckForUpdate();
+	void InstallUpdate();
+	void SetUpdateStatus(const FString& Text, float BannerSeconds = 0.0f);
+	void OnManifestResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful);
+	void OnZipProgress(FHttpRequestPtr Request, uint64 BytesSent, uint64 BytesReceived);
+	void OnZipResponse(FHttpRequestPtr Request, FHttpResponsePtr Response, bool bWasSuccessful);
+	int32 UpdateState = 0; // 0 idle 1 checking 2 available 3 downloading 4 done
+	FString PendingVersion;
+	FString PendingUrl;
 
 	void BuildWorld();
 	void BuildLighting();

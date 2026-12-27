@@ -1,4 +1,4 @@
-# Iron Man Game Unreal v0.1.1 (Big City start)
+# Iron Man Game Unreal v0.1.2 (Big City + in-Unreal updater)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -11,6 +11,25 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
+
+## What's new in v0.1.2 (update from inside Unreal)
+
+- **In-game updater:** the game checks GitHub on Play and whenever you
+  press **U**. If a newer version exists, the HUD banner says so —
+  press **U again** and it downloads the update and installs it over
+  this project (old `Source`/`Config` backed up to
+  `Saved/Update/backup-<version>/` first; `Binaries`, `Intermediate`,
+  `Saved` and `.git` are never touched).
+- **One honest last step:** a compiled module can't replace itself, so
+  after installing, close Unreal, reopen `IronManTrailer.uproject`,
+  and say **Yes** to rebuild. That's the whole update — no manual
+  zip, no re-download.
+- Manifest: `updates/latest.json` in the repo; download is the GitHub
+  `main` archive. If the repo gets renamed to `Iron-Man-Game-Unreal`,
+  GitHub redirects the old URLs, so the updater keeps working.
+- Design unchanged: big city + plain base player, no suit/combat.
+  v0.1.1's compile on the Ally wasn't confirmed before this shipped,
+  so v0.1.2 is the build to test.
 
 ## What's new in v0.1.1 (compile hotfix)
 
@@ -93,16 +112,17 @@ Built to run on the Ally Z1 first, look pretty second:
 - **F / Y** — toggle fly / land · **X / left-stick click** — brake (fly)
 - **Alt / right-stick click** — dash burst
 - **F2** — quality Low / Medium / High · **M** — mute · **R** — restart
+- **U** — check for updates (press again to install when one is available)
 
 ## Honest status
 
-- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.1 is
+- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.2 is
   statically audited only (braces, includes, UE 5.9 API patterns). First
   Play on the Ally is the real test — send a screenshot of any compile
   error, black screen, or weird lighting and it gets fixed from there.
 - The Windows SDK / C++ workload finished installing (confirmed in the
   2026-12-27 build log); v0.1.0 then failed only on the SkyAtmosphere
-  header fixed above. v0.1.1 compile on the Ally is the pending test.
+  header fixed above. v0.1.2 compile on the Ally is the pending test.
 - Expect the editor itself to be heavy on the Z1. Play-in-editor on Low,
   720p–1080p, is the realistic target; a packaged build would run better.
 - Materials are flat colours on basic shapes — the look comes from
