@@ -1,4 +1,4 @@
-# Iron Man Game Unreal v0.1.6 (Updater forces rebuild)
+# Iron Man Game Unreal v0.1.7 (PBR compile hotfix)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -11,6 +11,23 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
+
+## What's new in v0.1.7 (PBR compile hotfix)
+
+- **Fixes the v0.1.5/v0.1.6 compile error** on UE 5.9:
+  `Cannot open include file: 'Materials/MaterialEditorOnlyData.h'`.
+  That header does not exist — `UMaterialEditorOnlyData` is declared
+  in `Materials/Material.h`, which was already included. Bad include
+  removed; all other material-expression headers audited against the
+  UE5 engine layout. Texture parameter nodes also get a default
+  procedural texture so material compile always references a real
+  texture (instances override per surface).
+- **Recovery (editor won't open on the broken source, so U-update
+  can't run):** unzip v0.1.7 over the project folder (keep `Saved`),
+  delete `Binaries` + `Intermediate`, reopen
+  `IronManTrailer.uproject`, **Yes** to rebuild. HUD reads v0.1.7.
+- PBR textures, endless city, and updater-forces-rebuild included;
+  design unchanged: big city + plain base player, no suit/combat.
 
 ## What's new in v0.1.6 (updater forces rebuild — hotfix)
 
@@ -200,13 +217,13 @@ Built to run on the Ally Z1 first, look pretty second:
 
 ## Honest status
 
-- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.6 is
+- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.7 is
   statically audited only (braces, includes, UE 5.9 API patterns). First
   Play on the Ally is the real test — send a screenshot of any compile
   error, black screen, or weird lighting and it gets fixed from there.
 - The Windows SDK / C++ workload finished installing (confirmed in the
   2026-12-27 build log); v0.1.0 then failed only on the SkyAtmosphere
-  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 added the updater + city mobility fix; v0.1.3 added modular facades; v0.1.4 switches the updater to the GitHub API; v0.1.5 adds endless chunks + procedural PBR (its U install copied but launch never prompted a rebuild — old module kept loading); v0.1.6 makes the updater delete the old binaries so the rebuild prompt is forced. Compile, chunk streaming/perf, PBR look, and the forced-rebuild update are the pending tests.
+  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 added the updater + city mobility fix; v0.1.3 added modular facades; v0.1.4 switches the updater to the GitHub API; v0.1.5 adds endless chunks + procedural PBR (its U install copied but launch never prompted a rebuild — old module kept loading); v0.1.6 makes the updater delete the old binaries so the rebuild prompt is forced; its first Ally build then failed on the nonexistent MaterialEditorOnlyData.h include, fixed in v0.1.7. Compile, chunk streaming/perf, PBR look, and the forced-rebuild update are the pending tests.
 - Expect the editor itself to be heavy on the Z1. Play-in-editor on Low,
   720p–1080p, is the realistic target; a packaged build would run better.
 - PBR textures are procedural and generated at Play; if the parent

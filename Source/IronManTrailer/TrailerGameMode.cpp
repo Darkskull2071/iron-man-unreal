@@ -18,7 +18,8 @@
 #include "Engine/Texture2D.h"
 #if WITH_EDITOR
 #include "Materials/Material.h"
-#include "Materials/MaterialEditorOnlyData.h"
+// UMaterialEditorOnlyData is declared in Materials/Material.h (UE5);
+// there is no Materials/MaterialEditorOnlyData.h header.
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
@@ -120,7 +121,7 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Iron Man Game Unreal v0.1.6 - WASD walk, Shift sprint, Space jump, F fly, U update");
+	BannerText = TEXT("Iron Man Game Unreal v0.1.7 - WASD walk, Shift sprint, Space jump, F fly, U update");
 	BannerTimer = 9.0f;
 	CheckForUpdate(); // silent auto-check; banner only if an update exists
 }
@@ -383,23 +384,26 @@ void ATrailerGameMode::EnsurePbrMaterials()
 	UvMul->B.Expression = UvScale;
 	AddExpr(UvMul);
 
-	auto MakeTexParam = [&](const TCHAR* Name, EMaterialSamplerType Sampler)
-		-> UMaterialExpressionTextureSampleParameter2D*
+	auto MakeTexParam = [&](const TCHAR* Name, EMaterialSamplerType Sampler,
+		int32 Kind) -> UMaterialExpressionTextureSampleParameter2D*
 	{
 		UMaterialExpressionTextureSampleParameter2D* Param =
 			NewObject<UMaterialExpressionTextureSampleParameter2D>(Mat);
 		Param->ParameterName = Name;
 		Param->SamplerType = Sampler;
+		// Default texture so the node always references a real texture
+		// at material compile time (instances override per surface).
+		Param->Texture = MakeSurfaceTexture(ESurface::Concrete, Kind);
 		Param->Coordinates.Expression = UvMul;
 		AddExpr(Param);
 		return Param;
 	};
 	UMaterialExpressionTextureSampleParameter2D* Albedo =
-		MakeTexParam(TEXT("AlbedoTex"), SAMPLERTYPE_Color);
+		MakeTexParam(TEXT("AlbedoTex"), SAMPLERTYPE_Color, 0);
 	UMaterialExpressionTextureSampleParameter2D* Normal =
-		MakeTexParam(TEXT("NormalTex"), SAMPLERTYPE_Normal);
+		MakeTexParam(TEXT("NormalTex"), SAMPLERTYPE_Normal, 1);
 	UMaterialExpressionTextureSampleParameter2D* Rough =
-		MakeTexParam(TEXT("RoughTex"), SAMPLERTYPE_LinearColor);
+		MakeTexParam(TEXT("RoughTex"), SAMPLERTYPE_LinearColor, 2);
 
 	UMaterialExpressionVectorParameter* Tint =
 		NewObject<UMaterialExpressionVectorParameter>(Mat);
@@ -1548,7 +1552,7 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 
-const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.6");
+const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.7");
 
 namespace
 {
