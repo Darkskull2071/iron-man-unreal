@@ -99,7 +99,7 @@ private:
 	void Sph(const FVector& Loc, float Diameter, const FLinearColor& Color,
 		bool bCollide = false, bool bCastShadow = false);
 	UInstancedStaticMeshComponent* BucketFor(UStaticMesh* Mesh, const FLinearColor& Color,
-		bool bCollide, bool bCastShadow);
+		bool bCollide, bool bCastShadow, bool bMovable = false);
 	UMaterialInstanceDynamic* MaterialFor(const FLinearColor& Color);
 	// A few genuinely moving pieces (train cars) stay individual actors.
 	AStaticMeshActor* SpawnMovableBox(const FVector& Loc, const FVector& Size,

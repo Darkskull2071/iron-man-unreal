@@ -120,11 +120,11 @@ UMaterialInstanceDynamic* ATrailerGameMode::MaterialFor(const FLinearColor& Colo
 }
 
 UInstancedStaticMeshComponent* ATrailerGameMode::BucketFor(UStaticMesh* Mesh,
-	const FLinearColor& Color, bool bCollide, bool bCastShadow)
+	const FLinearColor& Color, bool bCollide, bool bCastShadow, bool bMovable)
 {
-	const FString Key = FString::Printf(TEXT("%s|%s|%d|%d"),
+	const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d"),
 		Mesh ? *Mesh->GetName() : TEXT("none"), *Color.ToString(),
-		bCollide ? 1 : 0, bCastShadow ? 1 : 0);
+		bCollide ? 1 : 0, bCastShadow ? 1 : 0, bMovable ? 1 : 0);
 	if (TObjectPtr<UInstancedStaticMeshComponent>* Found = Buckets.Find(Key))
 	{
 		return *Found;
@@ -137,6 +137,10 @@ UInstancedStaticMeshComponent* ATrailerGameMode::BucketFor(UStaticMesh* Mesh,
 		if (CityActor && !CityActor->GetRootComponent())
 		{
 			USceneComponent* Root = NewObject<USceneComponent>(CityActor);
+			// Static root for static ISM buckets: a static component
+			// cannot attach to a movable parent (52 attach errors and
+			// an invisible city in v0.1.1's first PIE run).
+			Root->SetMobility(EComponentMobility::Static);
 			CityActor->SetRootComponent(Root);
 			Root->RegisterComponent();
 		}
@@ -148,7 +152,7 @@ UInstancedStaticMeshComponent* ATrailerGameMode::BucketFor(UStaticMesh* Mesh,
 	UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(CityActor);
 	Comp->SetStaticMesh(Mesh);
 	Comp->SetMaterial(0, MaterialFor(Color));
-	Comp->SetMobility(EComponentMobility::Static);
+	Comp->SetMobility(bMovable ? EComponentMobility::Movable : EComponentMobility::Static);
 	Comp->SetCollisionEnabled(bCollide ? ECollisionEnabled::QueryAndPhysics
 		: ECollisionEnabled::NoCollision);
 	Comp->SetCastShadow(bCastShadow);
@@ -713,8 +717,8 @@ void ATrailerGameMode::BuildTraffic()
 			Car.Pos = RiverX - RiverHalfWidth - 4000.0f;
 		}
 		const FLinearColor Col = CarCols[i % 6];
-		Car.Body = BucketFor(CubeMesh, Col, false, false);
-		Car.Cabin = BucketFor(CubeMesh, GlassDark, false, false);
+		Car.Body = BucketFor(CubeMesh, Col, false, false, true);
+		Car.Cabin = BucketFor(CubeMesh, GlassDark, false, false, true);
 		if (Car.Body && Car.Cabin)
 		{
 			Car.BodyIndex = Car.Body->AddInstance(FTransform::Identity);

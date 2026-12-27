@@ -27,9 +27,14 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 - Manifest: `updates/latest.json` in the repo; download is the GitHub
   `main` archive. If the repo gets renamed to `Iron-Man-Game-Unreal`,
   GitHub redirects the old URLs, so the updater keeps working.
+- **City visibility fix:** v0.1.1 compiled and PIE started on the
+  Ally, but logged 52 "static component cannot attach to movable
+  parent" errors — the city actor's root was movable while the
+  instanced-mesh buckets are static, so the attaches aborted and the
+  city was missing. Root is now Static to match; traffic buckets are
+  Movable (per-frame instance transforms), train/player/lights were
+  already consistently movable.
 - Design unchanged: big city + plain base player, no suit/combat.
-  v0.1.1's compile on the Ally wasn't confirmed before this shipped,
-  so v0.1.2 is the build to test.
 
 ## What's new in v0.1.1 (compile hotfix)
 
@@ -122,7 +127,7 @@ Built to run on the Ally Z1 first, look pretty second:
   error, black screen, or weird lighting and it gets fixed from there.
 - The Windows SDK / C++ workload finished installing (confirmed in the
   2026-12-27 build log); v0.1.0 then failed only on the SkyAtmosphere
-  header fixed above. v0.1.2 compile on the Ally is the pending test.
+  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 compile + city visibility is the pending test.
 - Expect the editor itself to be heavy on the Z1. Play-in-editor on Low,
   720p–1080p, is the realistic target; a packaged build would run better.
 - Materials are flat colours on basic shapes — the look comes from
