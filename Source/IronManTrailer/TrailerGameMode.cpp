@@ -108,7 +108,7 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Iron Man Game Unreal v0.1.3 - WASD walk, Shift sprint, Space jump, F fly, U update");
+	BannerText = TEXT("Iron Man Game Unreal v0.1.4 - WASD walk, Shift sprint, Space jump, F fly, U update");
 	BannerTimer = 9.0f;
 	CheckForUpdate(); // silent auto-check; banner only if an update exists
 }
@@ -977,7 +977,7 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 
-const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.3");
+const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.4");
 
 namespace
 {
@@ -1039,16 +1039,19 @@ void ATrailerGameMode::CheckForUpdate()
 	UpdateState = 1;
 	SetUpdateStatus(TEXT("Checking for updates..."));
 
-	// raw.githubusercontent follows the redirect if the repo is renamed
-	// to Iron-Man-Game-Unreal; the timestamp defeats CDN caching.
+	// GitHub API contents route with the raw Accept header returns the
+	// manifest file directly, bypassing the raw.githubusercontent CDN
+	// cache that served a stale manifest in v0.1.2. The timestamp is a
+	// harmless extra cache-bust.
 	const FString Url = FString::Printf(
-		TEXT("https://raw.githubusercontent.com/Darkskull2071/iron-man-unreal/main/updates/latest.json?t=%lld"),
+		TEXT("https://api.github.com/repos/Darkskull2071/iron-man-unreal/contents/updates/latest.json?ref=main&t=%lld"),
 		static_cast<long long>(FDateTime::UtcNow().ToUnixTimestamp()));
 
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
 	Request->SetURL(Url);
 	Request->SetVerb(TEXT("GET"));
 	Request->SetHeader(TEXT("User-Agent"), TEXT("IronManGameUnreal-Updater"));
+	Request->SetHeader(TEXT("Accept"), TEXT("application/vnd.github.raw+json"));
 	Request->OnProcessRequestComplete().BindUObject(this, &ATrailerGameMode::OnManifestResponse);
 	if (!Request->ProcessRequest())
 	{
@@ -1062,8 +1065,10 @@ void ATrailerGameMode::OnManifestResponse(FHttpRequestPtr Request, FHttpResponse
 	if (!bWasSuccessful || !Response.IsValid() || Response->GetResponseCode() != 200)
 	{
 		UpdateState = 0;
-		SetUpdateStatus(FString::Printf(TEXT("Update check failed (HTTP %d) - press U to retry"),
-			Response.IsValid() ? Response->GetResponseCode() : 0), 6.0f);
+		const int32 Code = Response.IsValid() ? Response->GetResponseCode() : 0;
+		SetUpdateStatus(Code == 403
+			? TEXT("Update check failed (GitHub API rate limit) - wait a bit, press U to retry")
+			: FString::Printf(TEXT("Update check failed (HTTP %d) - press U to retry"), Code), 6.0f);
 		return;
 	}
 

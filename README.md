@@ -1,4 +1,4 @@
-# Iron Man Game Unreal v0.1.3 (Big City + modular facades)
+# Iron Man Game Unreal v0.1.4 (Big City + modular facades)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -11,6 +11,19 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
+
+## What's new in v0.1.4 (updater via GitHub API)
+
+- **Updater manifest now comes from the GitHub API** (contents route,
+  raw Accept header) instead of raw.githubusercontent, whose CDN cache
+  served Tucker a stale v0.1.2 manifest after v0.1.3 was pushed
+  ("Up to date" when an update existed). The API route has no such
+  cache. A 403 now reports as a GitHub API rate limit.
+- **Note:** an installed v0.1.2 still uses the old raw route, so it
+  finds v0.1.4 once that CDN cache clears (~5 minutes after push).
+  After installing v0.1.4, every future check uses the API route.
+- Modular facades from v0.1.3 included; design unchanged otherwise:
+  big city + plain base player, no suit/combat.
 
 ## What's new in v0.1.3 (modular facades — updater test)
 
@@ -141,13 +154,13 @@ Built to run on the Ally Z1 first, look pretty second:
 
 ## Honest status
 
-- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.3 is
+- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.4 is
   statically audited only (braces, includes, UE 5.9 API patterns). First
   Play on the Ally is the real test — send a screenshot of any compile
   error, black screen, or weird lighting and it gets fixed from there.
 - The Windows SDK / C++ workload finished installing (confirmed in the
   2026-12-27 build log); v0.1.0 then failed only on the SkyAtmosphere
-  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 added the updater + city mobility fix; v0.1.3 compile, facade look/perf, and the U-key update from v0.1.2 are the pending tests.
+  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 added the updater + city mobility fix; v0.1.3 added modular facades; v0.1.4 switches the updater to the GitHub API. Compile, facade look/perf, and the U-key update from v0.1.2 are the pending tests.
 - Expect the editor itself to be heavy on the Z1. Play-in-editor on Low,
   720p–1080p, is the realistic target; a packaged build would run better.
 - Materials are flat colours on basic shapes — the look comes from

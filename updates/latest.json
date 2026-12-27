@@ -1,5 +1,5 @@
 {
-  "version": "0.1.3",
+  "version": "0.1.4",
   "url": "https://github.com/Darkskull2071/iron-man-unreal/archive/refs/heads/main.zip",
-  "notes": "Modular facades - updater test. Press U in v0.1.2, U again to install, then restart Unreal and rebuild."
+  "notes": "Updater via GitHub API + modular facades. Press U, U again to install, then restart Unreal and rebuild."
 }
