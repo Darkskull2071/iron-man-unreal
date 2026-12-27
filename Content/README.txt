@@ -1,1 +1,1 @@
-No binary assets. The city arena, suit, enemies and effects are generated in C++ at runtime from engine basic shapes. The project opens on Unreal's empty Entry map and builds the world in code when Play starts.
+No binary assets. The big city and the plain base player are generated in C++ at runtime from engine basic shapes (instanced). The project opens on Unreal's empty Entry map and builds the world in code when Play starts.

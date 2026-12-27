@@ -11,10 +11,10 @@ class USceneComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
-class UPointLightComponent;
 
-// Third-person original red/gold-style suit built from basic shapes.
-// Manual velocity movement: hover/flight, boost, brake, dodge, landing.
+// Plain base player: neutral grey humanoid from basic shapes, third person.
+// Walk / sprint / jump on the ground, simple fly toggle to explore the city.
+// No suit, no weapons, no effects - the city is the focus for v0.1.0.
 UCLASS()
 class IRONMANTRAILER_API ATrailerPlayer : public APawn
 {
@@ -26,56 +26,37 @@ public:
 	virtual void BeginPlay() override;
 
 	bool IsFlying() const { return bFlying; }
-	bool IsBoosting() const { return bBoosting; }
 	FVector GetVelocity() const { return Velocity; }
-	void RespawnAtPad();
-	void SetLoadoutVisual(int32 Loadout);
 
 private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCapsuleComponent> Capsule;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USpringArmComponent> SpringArm;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UCameraComponent> Camera;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> SuitRoot;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> ShoulderL;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> ShoulderR;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> HipL;
-	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> HipR;
-	UPROPERTY() TObjectPtr<UPointLightComponent> ReactorLight;
-	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> ThrusterGlows;
-	TArray<FVector> ThrusterBaseScales;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> BodyRoot;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> ArmL;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> ArmR;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> LegL;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> LegR;
 	TMap<FString, FLinearColor> PartColors;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> MissilePodL;
-	UPROPERTY() TObjectPtr<UStaticMeshComponent> MissilePodR;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
 
 	FVector Velocity = FVector::ZeroVector;
-	bool bFlying = true;
-	bool bBoosting = false;
+	bool bFlying = false;
 	bool bGrounded = false;
+	float WalkPhase = 0.0f;
 	float DodgeCooldown = 0.0f;
-	float RepulsorCooldown = 0.0f;
-	float MissileCooldown = 0.0f;
-	float MeleeCooldown = 0.0f;
-	float PunchTimer = 0.0f;
-	float AimTimer = 0.0f;
-	float BankRoll = 0.0f;
-	int32 QualityTier = 1; // 0 low 1 medium 2 high
+	int32 QualityTier = 0; // 0 low (Ally default) 1 medium 2 high
 	bool bPrevQuality = false;
 	bool bPrevRestart = false;
 	bool bPrevMute = false;
 	bool bPrevFlyToggle = false;
 	bool bPrevDodge = false;
-	bool bPrevMissile = false;
-	bool bPrevMelee = false;
-	bool bPrevBeam = false;
-	bool bPrevMenu1 = false;
-	bool bPrevMenu2 = false;
-	bool bPrevMenu3 = false;
 
 	UStaticMeshComponent* AddPart(USceneComponent* Parent, const FString& Name, UStaticMesh* Mesh,
 		const FVector& Loc, const FVector& SizeCm, const FLinearColor& Color,
 		const FRotator& Rot = FRotator::ZeroRotator);
-	void BuildSuit();
+	void BuildBody();
 	void CycleQuality();
-	void UpdatePose(float DeltaSeconds, float ForwardInput, float RightInput);
+	void ApplyQuality();
+	void UpdatePose(float DeltaSeconds, float RightInput);
 };

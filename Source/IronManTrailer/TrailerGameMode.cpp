@@ -4,10 +4,10 @@
 
 #include "Engine/StaticMeshActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SceneComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Components/DirectionalLightComponent.h"
-#include "Engine/PointLight.h"
-#include "Components/PointLightComponent.h"
 #include "Engine/SkyLight.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/SkyAtmosphere.h"
@@ -22,28 +22,42 @@
 
 namespace
 {
-	const FLinearColor Asphalt(0.13f, 0.13f, 0.15f);
-	const FLinearColor Sidewalk(0.42f, 0.42f, 0.44f);
-	const FLinearColor PlazaCol(0.36f, 0.34f, 0.32f);
-	const FLinearColor RoadLine(0.95f, 0.80f, 0.25f);
-	const FLinearColor GlassBlue(0.22f, 0.38f, 0.55f);
-	const FLinearColor GlassTeal(0.16f, 0.42f, 0.46f);
-	const FLinearColor Concrete(0.55f, 0.53f, 0.50f);
-	const FLinearColor BrickCol(0.48f, 0.28f, 0.20f);
-	const FLinearColor DarkTower(0.20f, 0.22f, 0.28f);
-	const FLinearColor WindowWarm(1.0f, 0.82f, 0.45f);
-	const FLinearColor WindowCool(0.65f, 0.85f, 1.0f);
-	const FLinearColor MetalDark(0.16f, 0.17f, 0.20f);
-	const FLinearColor MetalMid(0.45f, 0.47f, 0.52f);
-	const FLinearColor PadCol(0.15f, 0.95f, 0.55f);
-	const FLinearColor DroneCol(0.28f, 0.30f, 0.36f);
-	const FLinearColor DroneEye(1.0f, 0.18f, 0.12f);
-	const FLinearColor MechCol(0.32f, 0.34f, 0.30f);
-	const FLinearColor MechAccent(0.85f, 0.45f, 0.10f);
-	const FLinearColor RepulsorCol(0.55f, 0.95f, 1.0f);
-	const FLinearColor MissileCol(1.0f, 0.62f, 0.20f);
-	const FLinearColor EnemyShotCol(1.0f, 0.30f, 0.16f);
-	const FLinearColor BeamCol(0.75f, 0.98f, 1.0f);
+	const FLinearColor Asphalt(0.11f, 0.11f, 0.13f);
+	const FLinearColor Sidewalk(0.40f, 0.40f, 0.42f);
+	const FLinearColor PlazaCol(0.38f, 0.36f, 0.33f);
+	const FLinearColor RoadLine(0.90f, 0.75f, 0.22f);
+	const FLinearColor Crosswalk(0.80f, 0.82f, 0.85f);
+	const FLinearColor GlassBlue(0.20f, 0.36f, 0.54f);
+	const FLinearColor GlassTeal(0.15f, 0.40f, 0.44f);
+	const FLinearColor GlassDark(0.13f, 0.18f, 0.26f);
+	const FLinearColor Concrete(0.54f, 0.52f, 0.49f);
+	const FLinearColor Limestone(0.66f, 0.62f, 0.54f);
+	const FLinearColor BrickCol(0.46f, 0.27f, 0.19f);
+	const FLinearColor BrickDark(0.36f, 0.20f, 0.15f);
+	const FLinearColor DarkTower(0.19f, 0.21f, 0.27f);
+	const FLinearColor WindowWarm(1.00f, 0.80f, 0.42f);
+	const FLinearColor WindowCool(0.62f, 0.82f, 1.00f);
+	const FLinearColor MetalDark(0.15f, 0.16f, 0.19f);
+	const FLinearColor MetalMid(0.44f, 0.46f, 0.51f);
+	const FLinearColor SteelBlue(0.30f, 0.42f, 0.55f);
+	const FLinearColor RiverCol(0.10f, 0.34f, 0.42f);
+	const FLinearColor ParkGreen(0.20f, 0.42f, 0.22f);
+	const FLinearColor TreeGreen(0.16f, 0.38f, 0.18f);
+	const FLinearColor TrunkCol(0.30f, 0.20f, 0.13f);
+	const FLinearColor TrainCol(0.72f, 0.74f, 0.78f);
+	const FLinearColor TrainStripe(0.72f, 0.15f, 0.11f);
+	const FLinearColor PadCol(0.20f, 0.85f, 0.55f);
+
+	// City layout (cm). Tight Manhattan-ish grid: avenues along Y and
+	// streets along X every 60 m, dense blocks between them. A Chicago-
+	// style river cuts through at X = RiverX and an elevated loop train
+	// circles downtown. ~900 m across, taller/denser in the core.
+	constexpr float BlockPitch = 6000.0f;
+	constexpr int32 GridHalf = 7;              // blocks -7..7
+	constexpr float RiverX = 18000.0f;
+	constexpr float RiverHalfWidth = 2600.0f;  // 52 m wide river
+	constexpr float LoopHalf = 15000.0f;       // elevated loop half-extent
+	constexpr float LoopZ = 1150.0f;           // elevated track height
 }
 
 ATrailerGameMode::ATrailerGameMode()
@@ -71,8 +85,9 @@ void ATrailerGameMode::BeginPlay()
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	// Spawn standing in the central plaza, looking across downtown.
 	ATrailerPlayer* Player = GetWorld()->SpawnActor<ATrailerPlayer>(
-		FVector(0, 0, 1500), FRotator(-8, 35, 0), Params);
+		FVector(-1500, -1500, 130), FRotator(-6, 45, 0), Params);
 
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 	{
@@ -83,18 +98,8 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Choose a loadout to start");
-	BannerTimer = 999.0f;
-}
-
-FString ATrailerGameMode::GetLoadoutName() const
-{
-	switch (Loadout)
-	{
-	case 1: return TEXT("MISSILE");
-	case 2: return TEXT("BEAM");
-	default: return TEXT("BALANCED");
-	}
+	BannerText = TEXT("Big city v0.1.0 - WASD walk, Shift sprint, Space jump, F fly");
+	BannerTimer = 9.0f;
 }
 
 UMaterialInstanceDynamic* ATrailerGameMode::MaterialFor(const FLinearColor& Color)
@@ -113,66 +118,105 @@ UMaterialInstanceDynamic* ATrailerGameMode::MaterialFor(const FLinearColor& Colo
 	return MID;
 }
 
-AStaticMeshActor* ATrailerGameMode::SpawnShape(UStaticMesh* Mesh, const FVector& Location, const FVector& SizeCm,
-	const FLinearColor& Color, const FRotator& Rotation, bool bCollide, bool bMovable)
+UInstancedStaticMeshComponent* ATrailerGameMode::BucketFor(UStaticMesh* Mesh,
+	const FLinearColor& Color, bool bCollide, bool bCastShadow)
 {
-	if (!Mesh)
+	const FString Key = FString::Printf(TEXT("%s|%s|%d|%d"),
+		Mesh ? *Mesh->GetName() : TEXT("none"), *Color.ToString(),
+		bCollide ? 1 : 0, bCastShadow ? 1 : 0);
+	if (TObjectPtr<UInstancedStaticMeshComponent>* Found = Buckets.Find(Key))
+	{
+		return *Found;
+	}
+	if (!CityActor)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		CityActor = GetWorld()->SpawnActor<AActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (CityActor && !CityActor->GetRootComponent())
+		{
+			USceneComponent* Root = NewObject<USceneComponent>(CityActor);
+			CityActor->SetRootComponent(Root);
+			Root->RegisterComponent();
+		}
+	}
+	if (!CityActor)
 	{
 		return nullptr;
 	}
+	UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(CityActor);
+	Comp->SetStaticMesh(Mesh);
+	Comp->SetMaterial(0, MaterialFor(Color));
+	Comp->SetMobility(EComponentMobility::Static);
+	Comp->SetCollisionEnabled(bCollide ? ECollisionEnabled::QueryAndPhysics
+		: ECollisionEnabled::NoCollision);
+	Comp->SetCastShadow(bCastShadow);
+	Comp->bUseAsOccluder = bCollide;
+	CityActor->AddInstanceComponent(Comp);
+	Comp->AttachToComponent(CityActor->GetRootComponent(),
+		FAttachmentTransformRules::KeepWorldTransform);
+	Comp->RegisterComponent();
+	Buckets.Add(Key, Comp);
+	return Comp;
+}
+
+void ATrailerGameMode::AddInstance(UStaticMesh* Mesh, const FVector& Location,
+	const FVector& SizeCm, const FLinearColor& Color, const FRotator& Rotation,
+	bool bCollide, bool bCastShadow)
+{
+	if (UInstancedStaticMeshComponent* Comp = BucketFor(Mesh, Color, bCollide, bCastShadow))
+	{
+		Comp->AddInstance(FTransform(Rotation, Location, SizeCm / 100.0f));
+	}
+}
+
+void ATrailerGameMode::Box(const FVector& Loc, const FVector& Size, const FLinearColor& Color,
+	const FRotator& Rot, bool bCollide, bool bCastShadow)
+{
+	AddInstance(CubeMesh, Loc, Size, Color, Rot, bCollide, bCastShadow);
+}
+
+void ATrailerGameMode::Cyl(const FVector& Loc, float Diameter, float Height,
+	const FLinearColor& Color, const FRotator& Rot, bool bCollide, bool bCastShadow)
+{
+	AddInstance(CylinderMesh, Loc, FVector(Diameter, Diameter, Height), Color, Rot,
+		bCollide, bCastShadow);
+}
+
+void ATrailerGameMode::Sph(const FVector& Loc, float Diameter, const FLinearColor& Color,
+	bool bCollide, bool bCastShadow)
+{
+	AddInstance(SphereMesh, Loc, FVector(Diameter), Color, FRotator::ZeroRotator,
+		bCollide, bCastShadow);
+}
+
+AStaticMeshActor* ATrailerGameMode::SpawnMovableBox(const FVector& Loc, const FVector& Size,
+	const FLinearColor& Color)
+{
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-	AStaticMeshActor* Actor = GetWorld()->SpawnActor<AStaticMeshActor>(Location, Rotation, Params);
+	AStaticMeshActor* Actor = GetWorld()->SpawnActor<AStaticMeshActor>(
+		Loc, FRotator::ZeroRotator, Params);
 	if (!Actor)
 	{
 		return nullptr;
 	}
 	UStaticMeshComponent* Comp = Actor->GetStaticMeshComponent();
-	Comp->SetStaticMesh(Mesh);
+	Comp->SetStaticMesh(CubeMesh);
 	Comp->SetMaterial(0, MaterialFor(Color));
-	Comp->SetMobility(bMovable ? EComponentMobility::Movable : EComponentMobility::Static);
-	Comp->SetCollisionEnabled(bCollide ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
-	Actor->SetActorScale3D(SizeCm / 100.0f);
+	Comp->SetMobility(EComponentMobility::Movable);
+	Comp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	Actor->SetActorScale3D(Size / 100.0f);
 	return Actor;
-}
-
-AStaticMeshActor* ATrailerGameMode::Box(const FVector& Loc, const FVector& Size, const FLinearColor& Color,
-	const FRotator& Rot, bool bCollide, bool bMovable)
-{
-	return SpawnShape(CubeMesh, Loc, Size, Color, Rot, bCollide, bMovable);
-}
-
-AStaticMeshActor* ATrailerGameMode::Sphere(const FVector& Loc, float Diameter, const FLinearColor& Color,
-	bool bCollide, bool bMovable)
-{
-	return SpawnShape(SphereMesh, Loc, FVector(Diameter), Color, FRotator::ZeroRotator, bCollide, bMovable);
-}
-
-AStaticMeshActor* ATrailerGameMode::Cylinder(const FVector& Loc, float Diameter, float Height,
-	const FLinearColor& Color, const FRotator& Rot, bool bCollide, bool bMovable)
-{
-	return SpawnShape(CylinderMesh, Loc, FVector(Diameter, Diameter, Height), Color, Rot, bCollide, bMovable);
-}
-
-AStaticMeshActor* ATrailerGameMode::Cone(const FVector& Loc, float Diameter, float Height,
-	const FLinearColor& Color, const FRotator& Rot, bool bMovable)
-{
-	return SpawnShape(ConeMesh, Loc, FVector(Diameter, Diameter, Height), Color, Rot, false, bMovable);
-}
-
-void ATrailerGameMode::AttachPart(AStaticMeshActor* Part, AStaticMeshActor* Parent)
-{
-	if (Part && Parent)
-	{
-		Part->AttachToActor(Parent, FAttachmentTransformRules::KeepWorldTransform);
-	}
 }
 
 void ATrailerGameMode::BuildWorld()
 {
 	BuildLighting();
 	BuildCity();
-	BuildTrainTrack();
+	BuildRiverAndBridges();
+	BuildElevatedLoop();
+	BuildTraffic();
 }
 
 void ATrailerGameMode::BuildLighting()
@@ -180,8 +224,8 @@ void ATrailerGameMode::BuildLighting()
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	// Daylight sun, trailer-style: bright city, long shadows between towers.
-	Sun = GetWorld()->SpawnActor<ADirectionalLight>(FVector(0, 0, 9000), FRotator(-48, 38, 0), Params);
+	// One directional sun only - no dynamic point lights anywhere, Ally rule.
+	Sun = GetWorld()->SpawnActor<ADirectionalLight>(FVector(0, 0, 20000), FRotator(-52, 38, 0), Params);
 	if (Sun)
 	{
 		UDirectionalLightComponent* SunComp = Sun->GetComponent();
@@ -189,33 +233,31 @@ void ATrailerGameMode::BuildLighting()
 		SunComp->SetIntensity(7.5f);
 		SunComp->SetLightColor(FLinearColor(1.0f, 0.93f, 0.82f));
 		SunComp->SetCastShadows(true);
-		SunComp->SetVolumetricScatteringIntensity(0.7f);
-		SunComp->bEnableLightShaftBloom = true;
-		SunComp->LightShaftBloomScale = 0.22f;
-		SunComp->LightShaftBloomThreshold = 0.7f;
+		// Shadows only matter near the player; cap the distance hard.
+		SunComp->DynamicShadowDistanceMovableLight = 22000.0f;
+		SunComp->SetVolumetricScatteringIntensity(0.5f);
 	}
 
 	GetWorld()->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
-	if (ASkyLight* Sky = GetWorld()->SpawnActor<ASkyLight>(FVector(0, 0, 3000), FRotator::ZeroRotator, Params))
+	if (ASkyLight* Sky = GetWorld()->SpawnActor<ASkyLight>(FVector(0, 0, 6000), FRotator::ZeroRotator, Params))
 	{
 		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-		Sky->GetLightComponent()->SetIntensity(1.15f);
+		Sky->GetLightComponent()->SetIntensity(1.1f);
 		Sky->GetLightComponent()->SetLightColor(FLinearColor(0.62f, 0.74f, 0.95f));
 	}
 
-	// Light city haze only - the arena has to stay readable at flight speed.
-	// Fog colour is kept dark: UE 5.9 inscattering comes out much brighter
-	// than 5.8 for the same value, so a pale colour would wash the city out.
+	// Haze doubles as the draw-distance limiter: far towers fade instead
+	// of popping. Colour kept dark (UE 5.9 inscattering runs bright).
 	if (AExponentialHeightFog* Fog = GetWorld()->SpawnActor<AExponentialHeightFog>(
 			FVector(0, 0, 120), FRotator::ZeroRotator, Params))
 	{
 		UExponentialHeightFogComponent* FogComp = Fog->GetComponent();
-		FogComp->SetFogDensity(0.0045f);
-		FogComp->SetFogHeightFalloff(0.08f);
-		FogComp->FogInscatteringColor = FLinearColor(0.045f, 0.060f, 0.085f);
+		FogComp->SetFogDensity(0.0038f);
+		FogComp->SetFogHeightFalloff(0.06f);
+		FogComp->FogInscatteringColor = FLinearColor(0.050f, 0.065f, 0.090f);
 		FogComp->DirectionalInscatteringColor = FLinearColor(0.05f, 0.045f, 0.035f);
 		FogComp->SetVolumetricFog(true);
-		FogComp->VolumetricFogExtinctionScale = 0.35f;
+		FogComp->VolumetricFogExtinctionScale = 0.30f;
 		FogComp->VolumetricFogAlbedo = FColor(150, 170, 205);
 		FogComp->VolumetricFogEmissive = FLinearColor(0.004f, 0.005f, 0.007f);
 	}
@@ -226,11 +268,11 @@ void ATrailerGameMode::BuildLighting()
 		PP->bUnbound = true;
 		FPostProcessSettings& S = PP->Settings;
 		S.bOverride_BloomIntensity = true;
-		S.BloomIntensity = 0.5f;
+		S.BloomIntensity = 0.35f;
 		S.bOverride_BloomThreshold = true;
-		S.BloomThreshold = 0.9f;
+		S.BloomThreshold = 1.0f;
 		S.bOverride_VignetteIntensity = true;
-		S.VignetteIntensity = 0.28f;
+		S.VignetteIntensity = 0.22f;
 		S.bOverride_AutoExposureMinBrightness = true;
 		S.AutoExposureMinBrightness = 0.55f;
 		S.bOverride_AutoExposureMaxBrightness = true;
@@ -242,766 +284,467 @@ void ATrailerGameMode::BuildLighting()
 
 void ATrailerGameMode::BuildCity()
 {
-	// Ground, central plaza and avenues. Arena is about 190m square: big
-	// enough to weave between towers, small enough for the Ally.
-	Box(FVector(0, 0, -60), FVector(21000, 21000, 120), Asphalt);
-	Box(FVector(0, 0, 4), FVector(3600, 3600, 10), PlazaCol, FRotator::ZeroRotator, false);
-	// Rooftop-style landing pad in the plaza centre.
-	Cylinder(FVector(0, 0, 16), 760, 24, MetalDark);
-	Cylinder(FVector(0, 0, 30), 620, 8, PadCol, FRotator::ZeroRotator, false);
-	Cylinder(FVector(0, 0, 34), 300, 8, MetalMid, FRotator::ZeroRotator, false);
+	const float Extent = (GridHalf + 1) * BlockPitch; // 48000
+	// Ground slab (roads show between sidewalk blocks) + outer apron.
+	Box(FVector(0, 0, -70), FVector(Extent * 2 + 4000, Extent * 2 + 4000, 140), Asphalt,
+		FRotator::ZeroRotator, true, false);
 
-	// Avenue strips + centre lines (visual only, just above the ground).
-	for (int32 i = -2; i <= 2; ++i)
+	// Avenue / street centre-line dashes, instanced, visual only.
+	for (int32 i = -GridHalf - 1; i <= GridHalf + 1; ++i)
 	{
-		const float P = i * 4200.0f;
-		Box(FVector(P, 0, 3), FVector(1500, 20500, 8), FLinearColor(0.10f, 0.10f, 0.12f),
-			FRotator::ZeroRotator, false);
-		Box(FVector(0, P, 4), FVector(20500, 1500, 8), FLinearColor(0.10f, 0.10f, 0.12f),
-			FRotator::ZeroRotator, false);
-		for (int32 Dash = -9; Dash <= 9; ++Dash)
+		const float P = (i + 0.5f) * BlockPitch; // roads sit between blocks
+		for (int32 Dash = -40; Dash <= 40; ++Dash)
 		{
-			Box(FVector(P, Dash * 1050.0f, 9), FVector(26, 420, 4), RoadLine, FRotator::ZeroRotator, false);
-			Box(FVector(Dash * 1050.0f, P, 10), FVector(420, 26, 4), RoadLine, FRotator::ZeroRotator, false);
+			const float D = Dash * 1150.0f;
+			if (FMath::Abs(P - RiverX) > RiverHalfWidth + 400.0f)
+			{
+				Box(FVector(P, D, 6), FVector(24, 430, 6), RoadLine,
+					FRotator::ZeroRotator, false, false);
+			}
+			Box(FVector(D, P, 7), FVector(430, 24, 6), RoadLine,
+				FRotator::ZeroRotator, false, false);
 		}
 	}
 
-	// Buildings on blocks between avenues, plaza block kept clear.
-	FRandomStream Rand(2026);
-	const FLinearColor TowerCols[] = { GlassBlue, GlassTeal, Concrete, BrickCol, DarkTower };
+	const FLinearColor TowerCols[] = {
+		GlassBlue, GlassTeal, GlassDark, Concrete, Limestone,
+		BrickCol, BrickDark, DarkTower, SteelBlue, Concrete
+	};
+	FRandomStream Rand(20261227);
 	int32 BuildingIndex = 0;
-	for (int32 BlockX = -2; BlockX <= 2; ++BlockX)
-	{
-		for (int32 BlockY = -2; BlockY <= 2; ++BlockY)
-		{
-			if (BlockX == 0 && BlockY == 0)
-			{
-				continue; // plaza
-			}
-			const float Cx = BlockX * 4200.0f;
-			const float Cy = BlockY * 4200.0f;
-			// Two towers per block, offset so flight lines stay interesting.
-			for (int32 T = 0; T < 2; ++T)
-			{
-				const float Ox = (T == 0 ? -620.0f : 620.0f) + Rand.FRandRange(-160, 160);
-				const float Oy = (T == 0 ? 520.0f : -520.0f) + Rand.FRandRange(-160, 160);
-				const float W = Rand.FRandRange(1050, 1450);
-				const float D = Rand.FRandRange(1050, 1450);
-				const float Dist = FMath::Sqrt(Cx * Cx + Cy * Cy);
-				const float H = FMath::Clamp(Rand.FRandRange(2400, 5200) - Dist * 0.12f, 1500.0f, 5200.0f);
-				const FLinearColor Col = TowerCols[BuildingIndex % 5];
-				++BuildingIndex;
 
-				Box(FVector(Cx + Ox, Cy + Oy, H * 0.5f), FVector(W, D, H), Col);
-				BuildingBounds.Add(FBox(FVector(Cx + Ox - W * 0.5f, Cy + Oy - D * 0.5f, 0),
-					FVector(Cx + Ox + W * 0.5f, Cy + Oy + D * 0.5f, H)));
-				// Roof cap + rooftop props you can land on / skim past.
-				Box(FVector(Cx + Ox, Cy + Oy, H + 35), FVector(W * 0.92f, D * 0.92f, 70), MetalDark);
-				Box(FVector(Cx + Ox + W * 0.22f, Cy + Oy - D * 0.2f, H + 150),
-					FVector(340, 300, 170), MetalMid);
-				Cylinder(FVector(Cx + Ox - W * 0.26f, Cy + Oy + D * 0.24f, H + 190),
-					170, 260, BrickCol);
-				// Window bands (emissive-look strips, no collision).
-				const int32 Bands = FMath::Clamp(static_cast<int32>(H / 620.0f), 2, 7);
-				for (int32 B = 1; B <= Bands; ++B)
+	for (int32 BlockX = -GridHalf; BlockX <= GridHalf; ++BlockX)
+	{
+		for (int32 BlockY = -GridHalf; BlockY <= GridHalf; ++BlockY)
+		{
+			const float Cx = BlockX * BlockPitch;
+			const float Cy = BlockY * BlockPitch;
+			const float Dist = FMath::Sqrt(Cx * Cx + Cy * Cy);
+			const bool bRiverBlock = FMath::Abs(Cx - RiverX) < RiverHalfWidth + 2200.0f;
+			const bool bPlaza = (BlockX == 0 && BlockY == 0);
+			const bool bPark = (BlockX == -3 && BlockY == 2) || (BlockX == 2 && BlockY == -4);
+
+			// Sidewalk slab for every block (river blocks handled later).
+			if (!bRiverBlock)
+			{
+				Box(FVector(Cx, Cy, 9), FVector(4700, 4700, 18),
+					(bPlaza ? PlazaCol : (bPark ? ParkGreen : Sidewalk)),
+					FRotator::ZeroRotator, true, false);
+			}
+			if (bRiverBlock)
+			{
+				continue;
+			}
+			if (bPlaza)
+			{
+				// Central plaza: pad, fountain, trees, benches.
+				Cyl(FVector(0, 0, 26), 1500, 20, MetalDark);
+				Cyl(FVector(0, 0, 40), 1280, 10, PadCol, FRotator::ZeroRotator, false, false);
+				Cyl(FVector(1500, 1500, 55), 900, 80, Concrete);
+				Cyl(FVector(1500, 1500, 100), 780, 16, RiverCol, FRotator::ZeroRotator, false, false);
+				for (int32 T = 0; T < 10; ++T)
 				{
-					const float Z = H * B / (Bands + 1.0f);
-					const FLinearColor Win = (B % 2 == 0) ? WindowWarm : WindowCool;
-					Box(FVector(Cx + Ox, Cy + Oy - D * 0.5f - 6, Z), FVector(W * 0.86f, 10, 95),
-						Win, FRotator::ZeroRotator, false);
-					Box(FVector(Cx + Ox, Cy + Oy + D * 0.5f + 6, Z), FVector(W * 0.86f, 10, 95),
-						Win, FRotator::ZeroRotator, false);
-					Box(FVector(Cx + Ox - W * 0.5f - 6, Cy + Oy, Z), FVector(10, D * 0.86f, 95),
-						Win, FRotator::ZeroRotator, false);
-					Box(FVector(Cx + Ox + W * 0.5f + 6, Cy + Oy, Z), FVector(10, D * 0.86f, 95),
-						Win, FRotator::ZeroRotator, false);
+					const float A = T * 36.0f * PI / 180.0f;
+					const float Tx = FMath::Cos(A) * 1950.0f;
+					const float Ty = FMath::Sin(A) * 1950.0f;
+					Cyl(FVector(Tx, Ty, 190), 34, 380, TrunkCol);
+					Sph(FVector(Tx, Ty, 560), 430, TreeGreen, false, true);
+				}
+				continue;
+			}
+			if (bPark)
+			{
+				for (int32 T = 0; T < 16; ++T)
+				{
+					const float Tx = Cx + Rand.FRandRange(-1900, 1900);
+					const float Ty = Cy + Rand.FRandRange(-1900, 1900);
+					Cyl(FVector(Tx, Ty, 210), 36, 420, TrunkCol);
+					Sph(FVector(Tx, Ty, 640), Rand.FRandRange(420, 620), TreeGreen, false, true);
+				}
+				Box(FVector(Cx, Cy, 22), FVector(4400, 420, 10), PlazaCol,
+					FRotator::ZeroRotator, false, false);
+				Box(FVector(Cx, Cy, 23), FVector(420, 4400, 10), PlazaCol,
+					FRotator::ZeroRotator, false, false);
+				continue;
+			}
+
+			// Dense downtown: 1 big tower in the core, 2-4 slimmer
+			// buildings per outer block. Heights fall off from centre.
+			const bool bCore = Dist < 21000.0f;
+			const int32 Count = bCore ? (Rand.RandRange(0, 2) == 0 ? 2 : 1)
+				: Rand.RandRange(2, 4);
+			for (int32 B = 0; B < Count; ++B)
+			{
+				float Ox = 0.0f, Oy = 0.0f;
+				if (Count == 2)
+				{
+					Ox = (B == 0 ? -1150.0f : 1150.0f);
+					Oy = (B == 0 ? 700.0f : -700.0f);
+				}
+				else if (Count > 2)
+				{
+					Ox = (B % 2 == 0 ? -1180.0f : 1180.0f);
+					Oy = (B < 2 ? -1180.0f : 1180.0f);
+				}
+				Ox += Rand.FRandRange(-180, 180);
+				Oy += Rand.FRandRange(-180, 180);
+				const float W = (Count == 1) ? Rand.FRandRange(3000, 3800)
+					: Rand.FRandRange(1750, 2250);
+				const float D = (Count == 1) ? Rand.FRandRange(3000, 3800)
+					: Rand.FRandRange(1750, 2250);
+				const float HeightCap = FMath::Clamp(23000.0f - Dist * 0.34f, 4200.0f, 23000.0f);
+				const float H = Rand.FRandRange(HeightCap * 0.45f, HeightCap);
+				const FLinearColor Col = TowerCols[BuildingIndex % 10];
+				++BuildingIndex;
+				float Bx = Cx + Ox;
+				const float By = Cy + Oy;
+				// Keep towers clear of the river channel and embankments.
+				if (Bx < RiverX)
+				{
+					Bx = FMath::Min(Bx, RiverX - RiverHalfWidth - 800.0f - W * 0.5f);
+				}
+				else
+				{
+					Bx = FMath::Max(Bx, RiverX + RiverHalfWidth + 800.0f + W * 0.5f);
+				}
+
+				// Main shaft, then setback tiers on tall towers
+				// (Empire-State / Chicago-tower style massing).
+				const float Tier1H = (H > 11000.0f) ? H * 0.62f : H;
+				Box(FVector(Bx, By, Tier1H * 0.5f), FVector(W, D, Tier1H), Col);
+				float TopZ = Tier1H;
+				float TopW = W, TopD = D;
+				if (H > 11000.0f)
+				{
+					const float Tier2H = H * 0.26f;
+					TopW = W * 0.74f; TopD = D * 0.74f;
+					Box(FVector(Bx, By, Tier1H + Tier2H * 0.5f),
+						FVector(TopW, TopD, Tier2H), Col);
+					TopZ = Tier1H + Tier2H;
+					const float Tier3H = H - TopZ;
+					TopW = W * 0.5f; TopD = D * 0.5f;
+					Box(FVector(Bx, By, TopZ + Tier3H * 0.5f),
+						FVector(TopW, TopD, Tier3H), Col);
+					TopZ = H;
+				}
+				// Roof cap, rooftop boxes, water tower or antenna.
+				Box(FVector(Bx, By, TopZ + 40), FVector(TopW * 0.94f, TopD * 0.94f, 80), MetalDark);
+				Box(FVector(Bx + TopW * 0.2f, By - TopD * 0.18f, TopZ + 190),
+					FVector(420, 380, 220), MetalMid);
+				if (H > 15000.0f)
+				{
+					Cyl(FVector(Bx, By, TopZ + 850), 26, 1700, MetalMid,
+						FRotator::ZeroRotator, false, false);
+					Sph(FVector(Bx, By, TopZ + 1720), 60, TrainStripe, false, false);
+				}
+				else if (Rand.RandRange(0, 2) == 0)
+				{
+					Cyl(FVector(Bx - TopW * 0.26f, By + TopD * 0.24f, TopZ + 330),
+						300, 420, BrickDark);
+					AddInstance(ConeMesh, FVector(Bx - TopW * 0.26f, By + TopD * 0.24f, TopZ + 650),
+						FVector(360, 360, 240), MetalDark, FRotator::ZeroRotator, false, true);
+				}
+				// Window bands on all four faces, instanced, no
+				// collision, no shadows - cheap skyline sparkle.
+				const int32 Bands = FMath::Clamp(static_cast<int32>(Tier1H / 1500.0f), 2, 10);
+				for (int32 Band = 1; Band <= Bands; ++Band)
+				{
+					const float Z = Tier1H * Band / (Bands + 1.0f);
+					const FLinearColor Win = ((Band + BuildingIndex) % 3 == 0)
+						? WindowWarm : WindowCool;
+					Box(FVector(Bx, By - D * 0.5f - 7, Z), FVector(W * 0.88f, 12, 150),
+						Win, FRotator::ZeroRotator, false, false);
+					Box(FVector(Bx, By + D * 0.5f + 7, Z), FVector(W * 0.88f, 12, 150),
+						Win, FRotator::ZeroRotator, false, false);
+					Box(FVector(Bx - W * 0.5f - 7, By, Z), FVector(12, D * 0.88f, 150),
+						Win, FRotator::ZeroRotator, false, false);
+					Box(FVector(Bx + W * 0.5f + 7, By, Z), FVector(12, D * 0.88f, 150),
+						Win, FRotator::ZeroRotator, false, false);
+				}
+				// Street-level storefront glow strip.
+				Box(FVector(Bx, By - D * 0.5f - 8, 260), FVector(W * 0.92f, 14, 340),
+					WindowWarm, FRotator::ZeroRotator, false, false);
+				Box(FVector(Bx, By + D * 0.5f + 8, 260), FVector(W * 0.92f, 14, 340),
+					WindowWarm, FRotator::ZeroRotator, false, false);
+			}
+
+			// Street lamps at block corners (downtown only, perf).
+			if (Dist < 33000.0f)
+			{
+				for (int32 C = 0; C < 4; ++C)
+				{
+					const float Sx = Cx + ((C % 2 == 0) ? -2480.0f : 2480.0f);
+					const float Sy = Cy + ((C < 2) ? -2480.0f : 2480.0f);
+					Cyl(FVector(Sx, Sy, 340), 20, 680, MetalDark,
+						FRotator::ZeroRotator, false, false);
+					Sph(FVector(Sx, Sy, 710), 46, WindowWarm, false, false);
 				}
 			}
-			// Street props: lamps and crates at block corners.
-			for (int32 C = 0; C < 4; ++C)
-			{
-				const float Sx = Cx + ((C % 2 == 0) ? -1250.0f : 1250.0f);
-				const float Sy = Cy + ((C < 2) ? -1250.0f : 1250.0f);
-				Cylinder(FVector(Sx, Sy, 330), 22, 660, MetalDark);
-				Sphere(FVector(Sx, Sy, 690), 42, WindowWarm);
-			}
 		}
 	}
 
-	// A few parked "cars" (simple rounded boxes) along the central avenue.
-	for (int32 i = 0; i < 14; ++i)
+	// Backdrop skyline ring outside the playable bounds, no collision,
+	// no shadows: the city feels like it keeps going into the haze.
+	for (int32 i = 0; i < 90; ++i)
 	{
-		const float X = (i % 2 == 0 ? -420.0f : 420.0f);
-		const float Y = -8400.0f + i * 1250.0f;
-		if (FMath::Abs(Y) < 2100.0f)
-		{
-			continue;
-		}
-		const FLinearColor CarCol = TowerCols[i % 5];
-		Box(FVector(X, Y, 62), FVector(210, 470, 95), CarCol);
-		Box(FVector(X, Y - 20, 132), FVector(185, 250, 70), GlassBlue);
-	}
-
-	// Arena edge: low glowing boundary posts so the limit reads in flight.
-	for (int32 i = -4; i <= 4; ++i)
-	{
-		const float P = i * 2350.0f;
-		Sphere(FVector(P, -ArenaHalf, 900), 55, PadCol);
-		Sphere(FVector(P, ArenaHalf, 900), 55, PadCol);
-		Sphere(FVector(-ArenaHalf, P, 900), 55, PadCol);
-		Sphere(FVector(ArenaHalf, P, 900), 55, PadCol);
+		const float A = i * (360.0f / 90.0f) * PI / 180.0f;
+		const float R = Rand.FRandRange(56000, 72000);
+		const float Bx = FMath::Cos(A) * R;
+		const float By = FMath::Sin(A) * R;
+		const float W = Rand.FRandRange(3200, 5200);
+		const float H = Rand.FRandRange(7000, 21000);
+		Box(FVector(Bx, By, H * 0.5f), FVector(W, W, H),
+			TowerCols[i % 10], FRotator(0, Rand.FRandRange(0, 45), 0), false, false);
 	}
 }
 
-void ATrailerGameMode::BuildTrainTrack()
+void ATrailerGameMode::BuildRiverAndBridges()
 {
-	// Elevated train line across the arena, like the trailer's city weaving.
-	const float TrackY = 4200.0f;
-	const float TrackZ = 1150.0f;
-	Box(FVector(0, TrackY - 190, TrackZ), FVector(20500, 70, 60), MetalMid);
-	Box(FVector(0, TrackY + 190, TrackZ), FVector(20500, 70, 60), MetalMid);
-	for (int32 i = -8; i <= 8; ++i)
+	const float Extent = (GridHalf + 1) * BlockPitch;
+	// River channel running north-south through downtown, Chicago style.
+	Box(FVector(RiverX, 0, -260), FVector(RiverHalfWidth * 2, Extent * 2 + 4000, 60),
+		RiverCol, FRotator::ZeroRotator, false, false);
+	// Stone embankments / riverwalk on both banks.
+	Box(FVector(RiverX - RiverHalfWidth - 350, 0, 60),
+		FVector(700, Extent * 2, 320), Concrete);
+	Box(FVector(RiverX + RiverHalfWidth + 350, 0, 60),
+		FVector(700, Extent * 2, 320), Concrete);
+	Box(FVector(RiverX - RiverHalfWidth - 350, 0, 230),
+		FVector(760, Extent * 2, 30), PlazaCol, FRotator::ZeroRotator, true, false);
+	Box(FVector(RiverX + RiverHalfWidth + 350, 0, 230),
+		FVector(760, Extent * 2, 30), PlazaCol, FRotator::ZeroRotator, true, false);
+	// Riverwalk trees + lamps.
+	for (int32 i = -14; i <= 14; ++i)
 	{
-		Box(FVector(i * 1200.0f, TrackY, TrackZ - 40), FVector(180, 560, 45), MetalDark,
-			FRotator::ZeroRotator, false);
-		if (i % 2 == 0)
+		const float Y = i * 3200.0f;
+		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
-			Cylinder(FVector(i * 1200.0f, TrackY, TrackZ * 0.5f), 95, TrackZ, Concrete);
+			const float X = RiverX + Side * (RiverHalfWidth + 350.0f);
+			Cyl(FVector(X, Y, 430), 30, 380, TrunkCol, FRotator::ZeroRotator, false, false);
+			Sph(FVector(X, Y, 800), 400, TreeGreen, false, true);
 		}
 	}
 
-	// The train itself: three cars, parts move together in Tick.
-	for (int32 Car = 0; Car < 3; ++Car)
+	// Bridges where the east-west streets cross the river: steel deck,
+	// truss sides, towers. Streets sit at (i + 0.5) * BlockPitch.
+	for (int32 i = -GridHalf; i < GridHalf; ++i)
 	{
-		const float X = TrainX - Car * 980.0f;
-		AStaticMeshActor* Body = Box(FVector(X, TrackY, TrackZ + 235), FVector(920, 330, 330),
-			FLinearColor(0.72f, 0.74f, 0.78f), FRotator::ZeroRotator, true, true);
-		AStaticMeshActor* Stripe = Box(FVector(X, TrackY, TrackZ + 300), FVector(930, 340, 95),
-			FLinearColor(0.75f, 0.16f, 0.12f), FRotator::ZeroRotator, false, true);
-		AStaticMeshActor* Windows = Box(FVector(X, TrackY, TrackZ + 360), FVector(880, 342, 80),
-			GlassBlue, FRotator::ZeroRotator, false, true);
+		const float Y = (i + 0.5f) * BlockPitch;
+		if (i % 2 != 0)
+		{
+			continue; // bridge every other street, like the real river
+		}
+		const float Span = RiverHalfWidth * 2 + 2400.0f;
+		Box(FVector(RiverX, Y, 250), FVector(Span, 1150, 90), SteelBlue);
+		Box(FVector(RiverX, Y, 305), FVector(Span, 1000, 24), Asphalt,
+			FRotator::ZeroRotator, true, false);
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			Box(FVector(RiverX, Y + Side * 540.0f, 620), FVector(Span, 60, 60), SteelBlue,
+				FRotator::ZeroRotator, false, true);
+			for (int32 Post = -4; Post <= 4; ++Post)
+			{
+				Box(FVector(RiverX + Post * Span / 9.0f, Y + Side * 540.0f, 470),
+					FVector(55, 55, 360), SteelBlue, FRotator::ZeroRotator, false, false);
+			}
+		}
+		for (int32 Side = -1; Side <= 1; Side += 2)
+		{
+			Box(FVector(RiverX + Side * (RiverHalfWidth - 500.0f), Y, 700),
+				FVector(320, 1250, 1150), Limestone);
+		}
+	}
+
+	// A couple of simple tour boats moored / drifting on the river.
+	FRandomStream Rand(77);
+	for (int32 B = 0; B < 3; ++B)
+	{
+		const float Y = -24000.0f + B * 21000.0f + Rand.FRandRange(-2000, 2000);
+		const float X = RiverX + (B % 2 == 0 ? -900.0f : 900.0f);
+		Box(FVector(X, Y, -120), FVector(520, 2600, 260), TrainCol);
+		Box(FVector(X, Y, 90), FVector(440, 1900, 200), GlassBlue);
+		Box(FVector(X, Y, 230), FVector(480, 2100, 60), TrainStripe,
+			FRotator::ZeroRotator, false, false);
+	}
+}
+
+void ATrailerGameMode::BuildElevatedLoop()
+{
+	// Elevated loop train circling downtown, Chicago 'L' style: steel
+	// girders on columns above the streets, stations at the corners.
+	const float Z = LoopZ;
+	for (int32 Side = -1; Side <= 1; Side += 2)
+	{
+		// North / south runs (along X) and east / west runs (along Y).
+		Box(FVector(0, Side * LoopHalf - 200, Z), FVector(LoopHalf * 2, 80, 90), MetalDark);
+		Box(FVector(0, Side * LoopHalf + 200, Z), FVector(LoopHalf * 2, 80, 90), MetalDark);
+		Box(FVector(Side * LoopHalf - 200, 0, Z), FVector(80, LoopHalf * 2, 90), MetalDark);
+		Box(FVector(Side * LoopHalf + 200, 0, Z), FVector(80, LoopHalf * 2, 90), MetalDark);
+		Box(FVector(0, Side * LoopHalf, Z - 70), FVector(LoopHalf * 2, 620, 50), MetalMid,
+			FRotator::ZeroRotator, false, true);
+		Box(FVector(Side * LoopHalf, 0, Z - 70), FVector(620, LoopHalf * 2, 50), MetalMid,
+			FRotator::ZeroRotator, false, true);
+	}
+	for (int32 i = -5; i <= 5; ++i)
+	{
+		const float P = i * 3000.0f;
+		Cyl(FVector(P, -LoopHalf, Z * 0.5f), 110, Z, Concrete);
+		Cyl(FVector(P, LoopHalf, Z * 0.5f), 110, Z, Concrete);
+		Cyl(FVector(-LoopHalf, P, Z * 0.5f), 110, Z, Concrete);
+		Cyl(FVector(LoopHalf, P, Z * 0.5f), 110, Z, Concrete);
+	}
+	// Corner stations: platform + canopy + stairs block.
+	for (int32 Sx = -1; Sx <= 1; Sx += 2)
+	{
+		for (int32 Sy = -1; Sy <= 1; Sy += 2)
+		{
+			const float X = Sx * LoopHalf;
+			const float Y = Sy * LoopHalf;
+			Box(FVector(X, Y, Z + 60), FVector(2600, 2600, 70), Concrete);
+			Box(FVector(X, Y, Z + 560), FVector(2400, 2400, 60), SteelBlue);
+			for (int32 Px = -1; Px <= 1; Px += 2)
+			{
+				for (int32 Py = -1; Py <= 1; Py += 2)
+				{
+					Cyl(FVector(X + Px * 1050.0f, Y + Py * 1050.0f, Z + 310),
+						40, 500, MetalDark, FRotator::ZeroRotator, false, false);
+				}
+			}
+			Box(FVector(X + Sx * 1700.0f, Y, Z * 0.5f), FVector(700, 900, Z), BrickCol);
+		}
+	}
+
+	// The train: 4 cars, each body + stripe + windows, moved in Tick
+	// around the rectangular loop. Only 12 movable actors in the city.
+	for (int32 Car = 0; Car < 4; ++Car)
+	{
+		AStaticMeshActor* Body = SpawnMovableBox(FVector(0, -LoopHalf, Z + 260),
+			FVector(1500, 340, 340), TrainCol);
+		AStaticMeshActor* Stripe = SpawnMovableBox(FVector(0, -LoopHalf, Z + 330),
+			FVector(1510, 350, 90), TrainStripe);
+		AStaticMeshActor* Windows = SpawnMovableBox(FVector(0, -LoopHalf, Z + 395),
+			FVector(1420, 352, 85), GlassBlue);
+		if (Stripe) Stripe->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (Windows) Windows->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		TrainParts.Add(Body);
 		TrainParts.Add(Stripe);
 		TrainParts.Add(Windows);
 	}
 }
 
-bool ATrailerGameMode::PointInBuilding(const FVector& P) const
+void ATrailerGameMode::UpdateTrain(float DeltaSeconds)
 {
-	for (const FBox& Bounds : BuildingBounds)
+	// Rectangular loop path, constant speed, cars follow at fixed spacing.
+	TrainDistance += 1500.0f * DeltaSeconds;
+	const float SideLen = LoopHalf * 2.0f;
+	const float Perimeter = SideLen * 4.0f;
+	for (int32 i = 0; i < TrainParts.Num(); ++i)
 	{
-		if (Bounds.IsInside(P))
+		AStaticMeshActor* Part = TrainParts[i];
+		if (!Part)
 		{
-			return true;
+			continue;
 		}
-	}
-	return false;
-}
-
-void ATrailerGameMode::StartGame(int32 InLoadout)
-{
-	Loadout = FMath::Clamp(InLoadout, 0, 2);
-	bStarted = true;
-	bVictory = false;
-	bEndless = false;
-	PlayerHealth = PlayerMaxHealth;
-	PlayerEnergy = PlayerMaxEnergy;
-	UnibeamCharge = 0.0f;
-	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
-	{
-		if (ATrailerPlayer* Player = Cast<ATrailerPlayer>(PC->GetPawn()))
+		const int32 Car = i / 3;
+		const float HeightOff = (i % 3 == 0) ? 260.0f : ((i % 3 == 1) ? 330.0f : 395.0f);
+		float D = FMath::Fmod(TrainDistance - Car * 1650.0f, Perimeter);
+		if (D < 0.0f) D += Perimeter;
+		FVector Loc;
+		float Yaw = 0.0f;
+		if (D < SideLen)            // south run, heading +X
 		{
-			Player->SetLoadoutVisual(Loadout);
-			Player->RespawnAtPad();
+			Loc = FVector(-LoopHalf + D, -LoopHalf, LoopZ + HeightOff);
+			Yaw = 0.0f;
 		}
-		PC->SetControlRotation(FRotator(-6, 35, 0));
-	}
-	BannerText = FString::Printf(TEXT("%s loadout - Wave 1 incoming"), *GetLoadoutName());
-	BannerTimer = 3.5f;
-	SpawnWave(1);
-	PlaySfx(7);
-}
-
-void ATrailerGameMode::SpawnWave(int32 InWave)
-{
-	Wave = InWave;
-	const int32 DroneCount = bEndless ? FMath::Min(4 + Wave, 10) : (Wave == 1 ? 4 : 6);
-	for (int32 i = 0; i < DroneCount; ++i)
-	{
-		const float Angle = i * (360.0f / DroneCount) + Wave * 23.0f;
-		const float Rad = FMath::DegreesToRadians(Angle);
-		SpawnDrone(FVector(FMath::Cos(Rad) * 5200.0f, FMath::Sin(Rad) * 5200.0f,
-			2100.0f + (i % 3) * 650.0f));
-	}
-	if (Wave >= 3)
-	{
-		SpawnMech(FVector(2600, -2600, 420));
-		if (bEndless && Wave >= 5)
+		else if (D < SideLen * 2)   // east run, heading +Y
 		{
-			SpawnMech(FVector(-3000, 2400, 420));
+			Loc = FVector(LoopHalf, -LoopHalf + (D - SideLen), LoopZ + HeightOff);
+			Yaw = 90.0f;
 		}
-	}
-	if (Wave > 1)
-	{
-		BannerText = (Wave == 3 && !bEndless)
-			? TEXT("Wave 3 - heavy mech detected")
-			: FString::Printf(TEXT("Wave %d incoming"), Wave);
-		BannerTimer = 3.5f;
+		else if (D < SideLen * 3)   // north run, heading -X
+		{
+			Loc = FVector(LoopHalf - (D - SideLen * 2), LoopHalf, LoopZ + HeightOff);
+			Yaw = 180.0f;
+		}
+		else                        // west run, heading -Y
+		{
+			Loc = FVector(-LoopHalf, LoopHalf - (D - SideLen * 3), LoopZ + HeightOff);
+			Yaw = 270.0f;
+		}
+		Part->SetActorLocation(Loc);
+		Part->SetActorRotation(FRotator(0, Yaw, 0));
 	}
 }
 
-void ATrailerGameMode::SpawnDrone(const FVector& Loc)
+void ATrailerGameMode::BuildTraffic()
 {
-	FTrailerEnemy Enemy;
-	Enemy.bMech = false;
-	Enemy.Health = Enemy.MaxHealth = 55.0f + Wave * 10.0f;
-	Enemy.Phase = FMath::FRand() * 100.0f;
-	Enemy.ShootCooldown = FMath::FRandRange(1.2f, 2.6f);
-
-	Enemy.Root = Sphere(Loc, 150, DroneCol, false, true);
-	auto Add = [this, &Enemy](AStaticMeshActor* Part)
-	{
-		if (Part)
-		{
-			AttachPart(Part, Enemy.Root);
-			Enemy.Parts.Add(Part);
-		}
+	// Simple instanced traffic: car bodies + cabins in colour buckets,
+	// transforms updated per frame for ~48 cars. No collision, no shadows.
+	const FLinearColor CarCols[] = {
+		FLinearColor(0.75f, 0.16f, 0.12f), FLinearColor(0.85f, 0.86f, 0.88f),
+		FLinearColor(0.12f, 0.14f, 0.20f), FLinearColor(0.16f, 0.32f, 0.62f),
+		FLinearColor(0.95f, 0.72f, 0.12f), FLinearColor(0.45f, 0.47f, 0.52f)
 	};
-	Add(Sphere(Loc + FVector(62, 0, 8), 52, DroneEye, false, true));            // eye
-	Add(Box(Loc + FVector(0, -150, 18), FVector(120, 190, 22), MetalDark, FRotator::ZeroRotator, false, true)); // wing L
-	Add(Box(Loc + FVector(0, 150, 18), FVector(120, 190, 22), MetalDark, FRotator::ZeroRotator, false, true));  // wing R
-	Add(Cylinder(Loc + FVector(-40, -215, 30), 62, 26, MetalMid, FRotator::ZeroRotator, false, true)); // rotor L
-	Add(Cylinder(Loc + FVector(-40, 215, 30), 62, 26, MetalMid, FRotator::ZeroRotator, false, true));  // rotor R
-	Add(Cone(Loc + FVector(0, 0, -105), 70, 95, MechAccent, FRotator(180, 0, 0), true)); // thruster cone
-	Enemies.Add(Enemy);
+	FRandomStream Rand(4242);
+	for (int32 i = 0; i < 48; ++i)
+	{
+		FCar Car;
+		Car.bAlongY = (i % 2 == 0);
+		// Roads sit between blocks at (n + 0.5) * BlockPitch; two lanes.
+		const int32 Road = Rand.RandRange(-6, 6);
+		const float RoadPos = (Road + 0.5f) * BlockPitch;
+		const float LaneOff = (i % 4 < 2) ? -420.0f : 420.0f;
+		Car.Lane = RoadPos + LaneOff;
+		Car.Pos = Rand.FRandRange(-44000, 44000);
+		Car.Speed = (LaneOff < 0.0f ? 1.0f : -1.0f) * Rand.FRandRange(750, 1150);
+		// Keep cars out of the river channel on east-west streets.
+		if (!Car.bAlongY && FMath::Abs(Car.Pos - RiverX) < RiverHalfWidth + 1500.0f)
+		{
+			Car.Pos = RiverX - RiverHalfWidth - 4000.0f;
+		}
+		const FLinearColor Col = CarCols[i % 6];
+		Car.Body = BucketFor(CubeMesh, Col, false, false);
+		Car.Cabin = BucketFor(CubeMesh, GlassDark, false, false);
+		if (Car.Body && Car.Cabin)
+		{
+			Car.BodyIndex = Car.Body->AddInstance(FTransform::Identity);
+			Car.CabinIndex = Car.Cabin->AddInstance(FTransform::Identity);
+			Cars.Add(Car);
+		}
+	}
+	UpdateTraffic(0.0f);
 }
 
-void ATrailerGameMode::SpawnMech(const FVector& Loc)
+void ATrailerGameMode::UpdateTraffic(float DeltaSeconds)
 {
-	FTrailerEnemy Enemy;
-	Enemy.bMech = true;
-	Enemy.Health = Enemy.MaxHealth = 650.0f;
-	Enemy.Phase = FMath::FRand() * 100.0f;
-	Enemy.ShootCooldown = 2.2f;
-
-	// Root is the torso; everything else hangs off it.
-	Enemy.Root = Box(Loc + FVector(0, 0, 330), FVector(260, 340, 380), MechCol,
-		FRotator::ZeroRotator, false, true);
-	auto Add = [this, &Enemy](AStaticMeshActor* Part)
+	for (FCar& Car : Cars)
 	{
-		if (Part)
+		Car.Pos += Car.Speed * DeltaSeconds;
+		if (Car.Pos > 45500.0f) Car.Pos = -45500.0f;
+		if (Car.Pos < -45500.0f) Car.Pos = 45500.0f;
+		// East-west cars turn around at the river instead of driving in.
+		if (!Car.bAlongY && FMath::Abs(Car.Pos - RiverX) < RiverHalfWidth + 600.0f)
 		{
-			AttachPart(Part, Enemy.Root);
-			Enemy.Parts.Add(Part);
+			Car.Speed = -Car.Speed;
+			Car.Pos += Car.Speed * 0.5f;
 		}
-	};
-	const FVector Base = Loc;
-	Add(Box(Base + FVector(30, 0, 640), FVector(150, 170, 150), MechCol, FRotator::ZeroRotator, false, true)); // head
-	Add(Box(Base + FVector(112, 0, 650), FVector(18, 110, 34), DroneEye, FRotator::ZeroRotator, false, true)); // visor
-	Add(Sphere(Base + FVector(145, 0, 360), 74, MechAccent, false, true));      // core
-	Add(Box(Base + FVector(-30, -285, 520), FVector(210, 190, 210), MechAccent, FRotator::ZeroRotator, false, true)); // shoulder L
-	Add(Box(Base + FVector(-30, 285, 520), FVector(210, 190, 210), MechAccent, FRotator::ZeroRotator, false, true));  // shoulder R
-	Add(Cylinder(Base + FVector(0, -320, 300), 105, 330, MechCol, FRotator::ZeroRotator, false, true)); // arm L
-	Add(Cylinder(Base + FVector(0, 320, 300), 105, 330, MechCol, FRotator::ZeroRotator, false, true));  // arm R
-	Add(Box(Base + FVector(60, -320, 105), FVector(190, 150, 150), MetalDark, FRotator::ZeroRotator, false, true)); // fist L
-	Add(Box(Base + FVector(60, 320, 105), FVector(190, 150, 150), MetalDark, FRotator::ZeroRotator, false, true));  // fist R
-	Add(Cylinder(Base + FVector(0, -125, 105), 125, 300, MechCol, FRotator::ZeroRotator, false, true)); // leg L
-	Add(Cylinder(Base + FVector(0, 125, 105), 125, 300, MechCol, FRotator::ZeroRotator, false, true));  // leg R
-	Add(Box(Base + FVector(45, -125, -32), FVector(260, 170, 65), MetalDark, FRotator::ZeroRotator, false, true)); // foot L
-	Add(Box(Base + FVector(45, 125, -32), FVector(260, 170, 65), MetalDark, FRotator::ZeroRotator, false, true));  // foot R
-	Add(Box(Base + FVector(-185, 0, 470), FVector(110, 300, 300), MetalDark, FRotator::ZeroRotator, false, true)); // backpack
-	Enemies.Add(Enemy);
-}
-
-AStaticMeshActor* ATrailerGameMode::GetLockTarget(const FVector& From, const FVector& AimDir) const
-{
-	AStaticMeshActor* Best = nullptr;
-	float BestScore = -1.0f;
-	for (const FTrailerEnemy& Enemy : Enemies)
-	{
-		if (!Enemy.Root)
+		const float Yaw = Car.bAlongY
+			? (Car.Speed > 0.0f ? 90.0f : 270.0f)
+			: (Car.Speed > 0.0f ? 0.0f : 180.0f);
+		const FVector BodyLoc = Car.bAlongY
+			? FVector(Car.Lane, Car.Pos, 62) : FVector(Car.Pos, Car.Lane, 62);
+		const FVector CabinLoc = BodyLoc + FVector(0, 0, 68);
+		if (Car.Body && Car.BodyIndex >= 0)
 		{
-			continue;
+			Car.Body->UpdateInstanceTransform(Car.BodyIndex,
+				FTransform(FRotator(0, Yaw, 0), BodyLoc, FVector(4.7f, 2.1f, 0.95f)),
+				true, true);
 		}
-		const FVector To = Enemy.Root->GetActorLocation() - From;
-		const float Dist = To.Size();
-		if (Dist > 14000.0f || Dist < 1.0f)
+		if (Car.Cabin && Car.CabinIndex >= 0)
 		{
-			continue;
-		}
-		const float Dot = FVector::DotProduct(AimDir, To / Dist);
-		if (Dot < 0.82f)
-		{
-			continue;
-		}
-		const float Score = Dot - Dist / 60000.0f;
-		if (Score > BestScore)
-		{
-			BestScore = Score;
-			Best = Enemy.Root;
-		}
-	}
-	return Best;
-}
-
-float ATrailerGameMode::GetEnemyHealthFrac(AStaticMeshActor* Root) const
-{
-	for (const FTrailerEnemy& Enemy : Enemies)
-	{
-		if (Enemy.Root == Root && Enemy.MaxHealth > 0.0f)
-		{
-			return FMath::Clamp(Enemy.Health / Enemy.MaxHealth, 0.0f, 1.0f);
-		}
-	}
-	return 0.0f;
-}
-
-void ATrailerGameMode::SpawnEffect(const FVector& Loc, float Diameter, const FLinearColor& Color,
-	float Life, float EndScale)
-{
-	FTrailerEffect Effect;
-	Effect.Actor = Sphere(Loc, Diameter, Color, false, true);
-	Effect.Life = Effect.MaxLife = Life;
-	Effect.StartScale = Diameter / 100.0f;
-	Effect.EndScale = EndScale;
-	Effects.Add(Effect);
-}
-
-void ATrailerGameMode::DamageEnemy(int32 Index, float Damage, const FVector& HitLoc)
-{
-	if (!Enemies.IsValidIndex(Index))
-	{
-		return;
-	}
-	Enemies[Index].Health -= Damage;
-	HitMarkerTimer = 0.18f;
-	SpawnEffect(HitLoc, 70, MissileCol, 0.22f, 2.2f);
-	PlaySfx(3);
-	if (Enemies[Index].Health <= 0.0f)
-	{
-		KillEnemy(Index);
-	}
-}
-
-void ATrailerGameMode::KillEnemy(int32 Index)
-{
-	if (!Enemies.IsValidIndex(Index))
-	{
-		return;
-	}
-	const FVector Loc = Enemies[Index].Root ? Enemies[Index].Root->GetActorLocation() : FVector::ZeroVector;
-	const bool bWasMech = Enemies[Index].bMech;
-	SpawnEffect(Loc, bWasMech ? 420.0f : 190.0f, MissileCol, 0.55f, 3.2f);
-	SpawnEffect(Loc, bWasMech ? 260.0f : 120.0f, BeamCol, 0.35f, 2.4f);
-	PlaySfx(4);
-	for (AStaticMeshActor* Part : Enemies[Index].Parts)
-	{
-		if (Part) Part->Destroy();
-	}
-	if (Enemies[Index].Root)
-	{
-		Enemies[Index].Root->Destroy();
-	}
-	Enemies.RemoveAt(Index);
-	PlayerEnergy = FMath::Min(PlayerMaxEnergy, PlayerEnergy + (bWasMech ? 45.0f : 14.0f));
-}
-
-void ATrailerGameMode::DamagePlayer(float Amount)
-{
-	if (!bStarted || bVictory)
-	{
-		return;
-	}
-	PlayerHealth -= Amount;
-	LastDamageTime = Elapsed;
-	PlaySfx(6);
-	if (PlayerHealth <= 0.0f)
-	{
-		// Suit reboot at the pad; wave keeps going, health restored.
-		PlayerHealth = PlayerMaxHealth;
-		PlayerEnergy = PlayerMaxEnergy;
-		BannerText = TEXT("Suit rebooted at the pad");
-		BannerTimer = 3.0f;
-		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
-		{
-			if (ATrailerPlayer* Player = Cast<ATrailerPlayer>(PC->GetPawn()))
-			{
-				SpawnEffect(Player->GetActorLocation(), 300, BeamCol, 0.6f, 3.0f);
-				Player->RespawnAtPad();
-			}
-		}
-	}
-}
-
-void ATrailerGameMode::FireRepulsor(const FVector& Origin, const FVector& AimDir)
-{
-	const float Cost = 4.0f;
-	if (PlayerEnergy < Cost)
-	{
-		return;
-	}
-	PlayerEnergy -= Cost;
-	FTrailerProjectile P;
-	P.Actor = Sphere(Origin, 34, RepulsorCol, false, true);
-	if (P.Actor)
-	{
-		P.Actor->SetActorRotation(AimDir.Rotation());
-		P.Actor->SetActorScale3D(FVector(1.15f, 0.34f, 0.34f));
-	}
-	P.Velocity = AimDir * 9500.0f;
-	P.Life = 1.8f;
-	P.Damage = (Loadout == 1) ? 16.0f : 24.0f;
-	P.bFromPlayer = true;
-	Projectiles.Add(P);
-	SpawnEffect(Origin, 55, RepulsorCol, 0.14f, 1.8f);
-	PlaySfx(0);
-}
-
-void ATrailerGameMode::FireMissiles(const FVector& Origin, const FVector& AimDir)
-{
-	const float Cost = (Loadout == 1) ? 14.0f : 24.0f;
-	if (PlayerEnergy < Cost)
-	{
-		BannerText = TEXT("Not enough energy for missiles");
-		BannerTimer = 1.4f;
-		return;
-	}
-	PlayerEnergy -= Cost;
-	const int32 Count = (Loadout == 1) ? 8 : 5;
-
-	// Spread missiles across distinct enemies when possible.
-	TArray<AStaticMeshActor*> Targets;
-	for (const FTrailerEnemy& Enemy : Enemies)
-	{
-		if (Enemy.Root)
-		{
-			Targets.Add(Enemy.Root);
-		}
-	}
-	Targets.Sort([&Origin](const AStaticMeshActor& A, const AStaticMeshActor& B)
-	{
-		return FVector::DistSquared(A.GetActorLocation(), Origin)
-			< FVector::DistSquared(B.GetActorLocation(), Origin);
-	});
-
-	const FVector Right = FRotationMatrix(AimDir.Rotation()).GetUnitAxis(EAxis::Y);
-	for (int32 i = 0; i < Count; ++i)
-	{
-		const float Side = (i % 2 == 0) ? -1.0f : 1.0f;
-		const FVector Start = Origin + Right * Side * 70.0f + FVector(0, 0, 30 + (i / 2) * 18.0f);
-		FTrailerProjectile P;
-		P.Actor = Cone(Start, 34, 95, MissileCol, FRotator(-90, 0, 0), true);
-		if (P.Actor)
-		{
-			// Cone tip is +Z; rotate +Z onto the launch direction.
-			const FVector LaunchDir = (AimDir * 0.55f + FVector::UpVector * 0.85f
-				+ Right * Side * 0.35f).GetSafeNormal();
-			P.Actor->SetActorRotation(FQuat::FindBetweenNormals(FVector::UpVector, LaunchDir).Rotator());
-		}
-		P.Velocity = (AimDir * 0.55f + FVector::UpVector * 0.85f + Right * Side * 0.35f).GetSafeNormal() * 2600.0f;
-		P.Life = 6.0f;
-		P.Damage = (Loadout == 1) ? 46.0f : 34.0f;
-		P.bFromPlayer = true;
-		P.bHoming = true;
-		if (Targets.Num() > 0)
-		{
-			P.Target = Targets[i % Targets.Num()];
-		}
-		Projectiles.Add(P);
-		SpawnEffect(Start, 60, MissileCol, 0.25f, 2.0f);
-	}
-	PlaySfx(1);
-}
-
-void ATrailerGameMode::ReleaseUnibeam(const FVector& Origin, const FVector& AimDir, float Charge)
-{
-	const float Cost = ((Loadout == 2) ? 18.0f : 30.0f) * FMath::Max(Charge, 0.25f);
-	if (PlayerEnergy < Cost * 0.5f)
-	{
-		BannerText = TEXT("Not enough energy for unibeam");
-		BannerTimer = 1.4f;
-		return;
-	}
-	PlayerEnergy = FMath::Max(0.0f, PlayerEnergy - Cost);
-
-	const float Range = 12500.0f;
-	const FVector End = Origin + AimDir * Range;
-	// Beam visual: stretched cylinder from chest to aim point.
-	if (BeamActor)
-	{
-		BeamActor->Destroy();
-	}
-	BeamActor = Cylinder((Origin + End) * 0.5f, 46.0f + Charge * 85.0f, Range, BeamCol,
-		FRotator::ZeroRotator, false, true);
-	if (BeamActor)
-	{
-		// Cylinder axis is Z; rotate Z onto the aim direction.
-		const FQuat Q = FQuat::FindBetweenNormals(FVector::UpVector, AimDir);
-		BeamActor->SetActorRotation(Q.Rotator());
-	}
-	BeamTimer = 0.38f;
-	SpawnEffect(Origin, 120 + Charge * 160, BeamCol, 0.3f, 2.2f);
-	PlaySfx(2);
-
-	// Damage everything close to the beam line.
-	const float Damage = ((Loadout == 2) ? 260.0f : 170.0f) * (0.35f + Charge);
-	for (int32 i = Enemies.Num() - 1; i >= 0; --i)
-	{
-		if (!Enemies[i].Root)
-		{
-			continue;
-		}
-		const FVector Loc = Enemies[i].Root->GetActorLocation();
-		const float Along = FVector::DotProduct(Loc - Origin, AimDir);
-		if (Along < 0.0f || Along > Range)
-		{
-			continue;
-		}
-		const FVector Closest = Origin + AimDir * Along;
-		const float Radius = Enemies[i].bMech ? 330.0f : 190.0f;
-		if (FVector::Dist(Loc, Closest) < Radius + Charge * 130.0f)
-		{
-			DamageEnemy(i, Damage, Loc);
-		}
-	}
-}
-
-void ATrailerGameMode::MeleeStrike(const FVector& Origin, const FVector& AimDir)
-{
-	PlaySfx(5);
-	SpawnEffect(Origin + AimDir * 230.0f, 110, BeamCol, 0.2f, 2.0f);
-	for (int32 i = Enemies.Num() - 1; i >= 0; --i)
-	{
-		if (!Enemies[i].Root)
-		{
-			continue;
-		}
-		const FVector To = Enemies[i].Root->GetActorLocation() - Origin;
-		const float Range = Enemies[i].bMech ? 620.0f : 460.0f;
-		if (To.Size() < Range && FVector::DotProduct(AimDir, To.GetSafeNormal()) > 0.35f)
-		{
-			Enemies[i].Velocity += AimDir * 900.0f;
-			DamageEnemy(i, Enemies[i].bMech ? 55.0f : 85.0f, Enemies[i].Root->GetActorLocation());
-		}
-	}
-}
-
-void ATrailerGameMode::UpdateEnemies(float DeltaSeconds)
-{
-	APawn* Pawn = nullptr;
-	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
-	{
-		Pawn = PC->GetPawn();
-	}
-	if (!Pawn)
-	{
-		return;
-	}
-	const FVector PlayerLoc = Pawn->GetActorLocation();
-
-	for (FTrailerEnemy& Enemy : Enemies)
-	{
-		if (!Enemy.Root)
-		{
-			continue;
-		}
-		FVector Loc = Enemy.Root->GetActorLocation();
-		const FVector ToPlayer = PlayerLoc - Loc;
-		const float Dist = ToPlayer.Size();
-		const FVector Dir = Dist > 1.0f ? ToPlayer / Dist : FVector::ForwardVector;
-
-		// Face the player (yaw only).
-		Enemy.Root->SetActorRotation(FRotator(0, Dir.Rotation().Yaw, 0));
-
-		if (Enemy.bMech)
-		{
-			// Ground mech: stomps toward the plaza / player, stays grounded.
-			FVector FlatDir(Dir.X, Dir.Y, 0);
-			FlatDir = FlatDir.GetSafeNormal();
-			if (Dist > 1500.0f)
-			{
-				Loc += FlatDir * 330.0f * DeltaSeconds;
-			}
-			Loc.Z = 362.0f + FMath::Abs(FMath::Sin(Elapsed * 3.2f + Enemy.Phase)) * 26.0f;
-			Enemy.Root->SetActorLocation(Loc);
-
-			Enemy.ShootCooldown -= DeltaSeconds;
-			if (Enemy.ShootCooldown <= 0.0f && Dist < 9500.0f)
-			{
-				Enemy.ShootCooldown = 2.4f;
-				for (int32 Burst = 0; Burst < 3; ++Burst)
-				{
-					FTrailerProjectile P;
-					const FVector Start = Loc + FVector(0, (Burst - 1) * 300.0f, 260);
-					P.Actor = Sphere(Start, 42, EnemyShotCol, false, true);
-					const FVector Aim = (PlayerLoc + FVector(FMath::FRandRange(-260, 260),
-						FMath::FRandRange(-260, 260), FMath::FRandRange(-160, 160)) - Start).GetSafeNormal();
-					P.Velocity = Aim * 4200.0f;
-					P.Life = 3.5f;
-					P.Damage = 9.0f;
-					P.bFromPlayer = false;
-					Projectiles.Add(P);
-				}
-				PlaySfx(0);
-			}
-			// Slam if the player gets close and low.
-			if (Dist < 760.0f && PlayerLoc.Z < 900.0f && Enemy.ShootCooldown > 0.4f)
-			{
-				Enemy.ShootCooldown = 0.4f;
-				SpawnEffect(Loc + FVector(0, 0, -260), 520, MissileCol, 0.45f, 2.6f);
-				DamagePlayer(16.0f);
-				PlaySfx(4);
-			}
-		}
-		else
-		{
-			// Drone: closes to mid range, strafes/orbits, bobs, keeps altitude.
-			const float Desired = 2600.0f;
-			FVector Wish = FVector::ZeroVector;
-			if (Dist > Desired + 500.0f)
-			{
-				Wish += Dir * 1150.0f;
-			}
-			else if (Dist < Desired - 700.0f)
-			{
-				Wish -= Dir * 850.0f;
-			}
-			const FVector Strafe = FVector::CrossProduct(FVector::UpVector, Dir)
-				* FMath::Sin(Elapsed * 0.9f + Enemy.Phase) * 760.0f;
-			Wish += Strafe;
-			Wish.Z += FMath::Sin(Elapsed * 1.7f + Enemy.Phase) * 320.0f;
-			Enemy.Velocity = FMath::VInterpTo(Enemy.Velocity, Wish, DeltaSeconds, 2.2f);
-			Loc += Enemy.Velocity * DeltaSeconds;
-			Loc.X = FMath::Clamp(Loc.X, -ArenaHalf, ArenaHalf);
-			Loc.Y = FMath::Clamp(Loc.Y, -ArenaHalf, ArenaHalf);
-			Loc.Z = FMath::Clamp(Loc.Z, 650.0f, 5600.0f);
-			if (PointInBuilding(Loc))
-			{
-				Loc.Z += 1400.0f * DeltaSeconds; // climb out of towers
-			}
-			Enemy.Root->SetActorLocation(Loc);
-
-			Enemy.ShootCooldown -= DeltaSeconds;
-			if (Enemy.ShootCooldown <= 0.0f && Dist < 8200.0f)
-			{
-				Enemy.ShootCooldown = FMath::FRandRange(1.7f, 3.0f);
-				FTrailerProjectile P;
-				P.Actor = Sphere(Loc + Dir * 120.0f, 34, EnemyShotCol, false, true);
-				const FVector Aim = (PlayerLoc + FVector(FMath::FRandRange(-330, 330),
-					FMath::FRandRange(-330, 330), FMath::FRandRange(-220, 220)) - Loc).GetSafeNormal();
-				P.Velocity = Aim * 4600.0f;
-				P.Life = 3.2f;
-				P.Damage = 7.0f;
-				P.bFromPlayer = false;
-				Projectiles.Add(P);
-			}
-		}
-	}
-}
-
-void ATrailerGameMode::UpdateProjectiles(float DeltaSeconds)
-{
-	APawn* Pawn = nullptr;
-	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
-	{
-		Pawn = PC->GetPawn();
-	}
-	const FVector PlayerLoc = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
-
-	for (int32 i = Projectiles.Num() - 1; i >= 0; --i)
-	{
-		FTrailerProjectile& P = Projectiles[i];
-		if (!P.Actor)
-		{
-			Projectiles.RemoveAt(i);
-			continue;
-		}
-		P.Life -= DeltaSeconds;
-
-		if (P.bHoming && P.Target)
-		{
-			const FVector ToTarget = P.Target->GetActorLocation() - P.Actor->GetActorLocation();
-			const FVector Desired = ToTarget.GetSafeNormal() * 5400.0f;
-			P.Velocity = FMath::VInterpTo(P.Velocity, Desired, DeltaSeconds, 3.4f);
-			P.Actor->SetActorRotation(FQuat::FindBetweenNormals(FVector::UpVector, P.Velocity.GetSafeNormal()).Rotator());
-		}
-
-		const FVector NewLoc = P.Actor->GetActorLocation() + P.Velocity * DeltaSeconds;
-		P.Actor->SetActorLocation(NewLoc);
-
-		bool bDead = P.Life <= 0.0f || NewLoc.Z < 12.0f
-			|| FMath::Abs(NewLoc.X) > ArenaHalf + 1200.0f
-			|| FMath::Abs(NewLoc.Y) > ArenaHalf + 1200.0f
-			|| NewLoc.Z > ArenaCeiling + 1500.0f;
-
-		if (!bDead && PointInBuilding(NewLoc))
-		{
-			SpawnEffect(NewLoc, 90, MissileCol, 0.25f, 2.0f);
-			bDead = true;
-		}
-
-		if (!bDead && P.bFromPlayer)
-		{
-			for (int32 E = Enemies.Num() - 1; E >= 0; --E)
-			{
-				if (!Enemies[E].Root)
-				{
-					continue;
-				}
-				const float Radius = Enemies[E].bMech ? 330.0f : 165.0f;
-				if (FVector::Dist(NewLoc, Enemies[E].Root->GetActorLocation()) < Radius)
-				{
-					DamageEnemy(E, P.Damage, NewLoc);
-					bDead = true;
-					break;
-				}
-			}
-		}
-		else if (!bDead && !P.bFromPlayer && Pawn)
-		{
-			if (FVector::Dist(NewLoc, PlayerLoc) < 150.0f)
-			{
-				DamagePlayer(P.Damage);
-				SpawnEffect(NewLoc, 90, EnemyShotCol, 0.25f, 2.0f);
-				bDead = true;
-			}
-		}
-
-		if (bDead)
-		{
-			if (P.bHoming)
-			{
-				SpawnEffect(NewLoc, 130, MissileCol, 0.3f, 2.4f);
-			}
-			P.Actor->Destroy();
-			Projectiles.RemoveAt(i);
-		}
-	}
-}
-
-void ATrailerGameMode::UpdateEffects(float DeltaSeconds)
-{
-	for (int32 i = Effects.Num() - 1; i >= 0; --i)
-	{
-		FTrailerEffect& Effect = Effects[i];
-		Effect.Life -= DeltaSeconds;
-		if (!Effect.Actor || Effect.Life <= 0.0f)
-		{
-			if (Effect.Actor) Effect.Actor->Destroy();
-			Effects.RemoveAt(i);
-			continue;
-		}
-		const float T = 1.0f - Effect.Life / Effect.MaxLife;
-		const float Scale = FMath::Lerp(Effect.StartScale, Effect.StartScale * Effect.EndScale, T);
-		Effect.Actor->SetActorScale3D(FVector(Scale));
-	}
-	if (BeamTimer > 0.0f)
-	{
-		BeamTimer -= DeltaSeconds;
-		if (BeamTimer <= 0.0f && BeamActor)
-		{
-			BeamActor->Destroy();
-			BeamActor = nullptr;
+			Car.Cabin->UpdateInstanceTransform(Car.CabinIndex,
+				FTransform(FRotator(0, Yaw, 0), CabinLoc, FVector(2.5f, 1.85f, 0.70f)),
+				true, true);
 		}
 	}
 }
@@ -1009,10 +752,11 @@ void ATrailerGameMode::UpdateEffects(float DeltaSeconds)
 namespace
 {
 	// Procedural PCM one-shots: no audio assets needed.
+	// 0 jump blip, 1 landing thud, 2 fly-toggle whoosh.
 	TArray<int16> MakeSfx(int32 Kind, int32 SampleRate)
 	{
-		const float Durations[] = { 0.22f, 0.55f, 0.65f, 0.16f, 0.7f, 0.28f, 0.25f, 0.6f };
-		const float Duration = Durations[FMath::Clamp(Kind, 0, 7)];
+		const float Durations[] = { 0.18f, 0.28f, 0.55f };
+		const float Duration = Durations[FMath::Clamp(Kind, 0, 2)];
 		const int32 Count = static_cast<int32>(Duration * SampleRate);
 		TArray<int16> Samples;
 		Samples.SetNum(Count);
@@ -1027,32 +771,14 @@ namespace
 			float V = 0.0f;
 			switch (Kind)
 			{
-			case 0: // repulsor: falling zap
-				V = 0.42f * FMath::Sin(2.0f * PI * (1500.0f - 1050.0f * Frac) * T) * Env;
+			case 0:
+				V = 0.30f * FMath::Sin(2.0f * PI * (420.0f + 380.0f * Frac) * T) * Env;
 				break;
-			case 1: // missile launch: noise whoosh rising
-				V = (Brown * 1.5f + 0.16f * FMath::Sin(2.0f * PI * (300.0f + 700.0f * Frac) * T)) * Env;
+			case 1:
+				V = (Brown * 1.6f + 0.30f * FMath::Sin(2.0f * PI * 95.0f * T)) * Env;
 				break;
-			case 2: // unibeam: deep hum + crackle
-				V = (0.38f * FMath::Sin(2.0f * PI * 92.0f * T)
-					+ 0.22f * FMath::Sin(2.0f * PI * 184.0f * T)
-					+ Brown * 0.8f) * Env;
-				break;
-			case 3: // hit tick
-				V = 0.35f * FMath::Sin(2.0f * PI * 2100.0f * T) * Env + Brown * 0.5f * Env;
-				break;
-			case 4: // explosion: brown-noise boom
-				V = Brown * 3.2f * Env + 0.30f * FMath::Sin(2.0f * PI * 58.0f * T) * Env;
-				break;
-			case 5: // melee whoosh
-				V = Brown * 1.8f * FMath::Sin(PI * Frac);
-				break;
-			case 6: // hurt thud
-				V = 0.45f * FMath::Sin(2.0f * PI * 130.0f * T) * Env + Brown * Env;
-				break;
-			default: // thruster swell
-				V = (Brown * 1.6f + 0.10f * FMath::Sin(2.0f * PI * 220.0f * T))
-					* FMath::Sin(PI * Frac);
+			default:
+				V = Brown * 1.7f * FMath::Sin(PI * Frac);
 				break;
 			}
 			Samples[i] = static_cast<int16>(FMath::Clamp(V, -0.92f, 0.92f) * 32767.0f);
@@ -1076,9 +802,8 @@ void ATrailerGameMode::PlaySfx(int32 Kind)
 	Wave->QueueAudio(reinterpret_cast<const uint8*>(Samples.GetData()),
 		Samples.Num() * sizeof(int16));
 
-	// Small round-robin pool so rapid fire does not pile up components.
 	UAudioComponent* Audio = nullptr;
-	if (SfxPool.Num() < 6)
+	if (SfxPool.Num() < 4)
 	{
 		Audio = NewObject<UAudioComponent>(this);
 		Audio->bAutoActivate = false;
@@ -1095,7 +820,7 @@ void ATrailerGameMode::PlaySfx(int32 Kind)
 	{
 		Audio->Stop();
 		Audio->SetSound(Wave);
-		Audio->SetVolumeMultiplier(0.55f);
+		Audio->SetVolumeMultiplier(0.5f);
 		Audio->Play();
 	}
 }
@@ -1103,84 +828,10 @@ void ATrailerGameMode::PlaySfx(int32 Kind)
 void ATrailerGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	Elapsed += DeltaSeconds;
-	HitMarkerTimer = FMath::Max(0.0f, HitMarkerTimer - DeltaSeconds);
-	if (BannerTimer > 0.0f && BannerTimer < 900.0f)
+	if (BannerTimer > 0.0f)
 	{
 		BannerTimer = FMath::Max(0.0f, BannerTimer - DeltaSeconds);
 	}
-
-	// Train rolls through the arena and wraps around.
-	TrainX += 2100.0f * DeltaSeconds;
-	if (TrainX > 12500.0f)
-	{
-		TrainX = -12500.0f;
-	}
-	for (int32 i = 0; i < TrainParts.Num(); ++i)
-	{
-		if (!TrainParts[i])
-		{
-			continue;
-		}
-		const int32 Car = i / 3;
-		FVector Loc = TrainParts[i]->GetActorLocation();
-		Loc.X = TrainX - Car * 980.0f;
-		TrainParts[i]->SetActorLocation(Loc);
-	}
-
-	if (!bStarted)
-	{
-		return;
-	}
-
-	// Energy regen + slow health regen after a breather.
-	PlayerEnergy = FMath::Min(PlayerMaxEnergy, PlayerEnergy + 11.0f * DeltaSeconds);
-	if (Elapsed - LastDamageTime > 5.0f && PlayerHealth > 0.0f)
-	{
-		PlayerHealth = FMath::Min(PlayerMaxHealth, PlayerHealth + 4.5f * DeltaSeconds);
-	}
-
-	UpdateEnemies(DeltaSeconds);
-	UpdateProjectiles(DeltaSeconds);
-	UpdateEffects(DeltaSeconds);
-
-	// Wave flow.
-	if (!bVictory && Enemies.Num() == 0)
-	{
-		WaveDelay += DeltaSeconds;
-		if (WaveDelay > 2.2f)
-		{
-			WaveDelay = 0.0f;
-			if (Wave >= 3 && !bEndless)
-			{
-				bVictory = true;
-				BannerText = TEXT("Arena clear");
-				BannerTimer = 999.0f;
-			}
-			else
-			{
-				SpawnWave(Wave + 1);
-			}
-		}
-	}
-	else
-	{
-		WaveDelay = 0.0f;
-	}
-
-	// Victory screen: Enter continues into endless waves.
-	if (bVictory)
-	{
-		if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
-		{
-			if (PC->IsInputKeyDown(EKeys::Enter) || PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom))
-			{
-				bVictory = false;
-				bEndless = true;
-				BannerText = TEXT("Endless waves");
-				BannerTimer = 3.0f;
-				SpawnWave(4);
-			}
-		}
-	}
+	UpdateTrain(DeltaSeconds);
+	UpdateTraffic(DeltaSeconds);
 }
