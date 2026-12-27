@@ -1,4 +1,4 @@
-# Iron Man Game — Unreal v0.1.0 (Big City start)
+# Iron Man Game Unreal v0.1.1 (Big City start)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -12,7 +12,22 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
 
-## What's in v0.1.0
+## What's new in v0.1.1 (compile hotfix)
+
+- **Fixes the v0.1.0 build failure** on the Ally: `TrailerGameMode.cpp`
+  included `Engine/SkyAtmosphere.h`, which doesn't exist in UE 5.9
+  (fatal error C1083). The sky atmosphere is now a
+  `USkyAtmosphereComponent` on a plain actor. The deprecated fog
+  `*InscatteringColor` fields also moved to `*InscatteringLuminance`.
+- Renamed for delivery to **Iron Man Game Unreal**
+  (`iron-man-game-unreal-v0.1.1.zip`); internal module/class names are
+  unchanged, so delete `Binaries`/`Intermediate`/`Saved` from the failed
+  v0.1.0 attempt (or just unzip this fresh) and rebuild.
+- Windows SDK / Game development with C++ is now installed on the Ally
+  (VS 14.44 toolchain, SDK 10.0.26100 confirmed in the build log).
+- Design unchanged: big city + plain base player, no suit/combat.
+
+## What's in it
 
 - **Big dense downtown, ~900 m across:** tight Manhattan-style grid of
   avenues and streets, hundreds of towers (glass, limestone, brick,
@@ -81,12 +96,13 @@ Built to run on the Ally Z1 first, look pretty second:
 
 ## Honest status
 
-- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.0 is
+- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.1 is
   statically audited only (braces, includes, UE 5.9 API patterns). First
   Play on the Ally is the real test — send a screenshot of any compile
   error, black screen, or weird lighting and it gets fixed from there.
-- The Windows SDK install was 21% done when last reported (2026-12-26);
-  completion is unconfirmed, and the build cannot compile until it finishes.
+- The Windows SDK / C++ workload finished installing (confirmed in the
+  2026-12-27 build log); v0.1.0 then failed only on the SkyAtmosphere
+  header fixed above. v0.1.1 compile on the Ally is the pending test.
 - Expect the editor itself to be heavy on the Z1. Play-in-editor on Low,
   720p–1080p, is the realistic target; a packaged build would run better.
 - Materials are flat colours on basic shapes — the look comes from

@@ -12,7 +12,7 @@ class UMaterialInstanceDynamic;
 class UInstancedStaticMeshComponent;
 class UAudioComponent;
 
-// Brand-new Unreal project (v0.1.0), separate from the Unity cave game and
+// Brand-new Unreal project (v0.1.1), separate from the Unity cave game and
 // from the older Unreal cave experiment. Tucker's direction for the start:
 // JUST a big city, Chicago / New York style (dense downtown skyscrapers,
 // tight avenues, elevated loop train, river with bridges), with a plain

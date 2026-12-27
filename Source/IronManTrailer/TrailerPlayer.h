@@ -14,7 +14,7 @@ class UMaterialInterface;
 
 // Plain base player: neutral grey humanoid from basic shapes, third person.
 // Walk / sprint / jump on the ground, simple fly toggle to explore the city.
-// No suit, no weapons, no effects - the city is the focus for v0.1.0.
+// No suit, no weapons, no effects - the city is the focus for v0.1.1.
 UCLASS()
 class IRONMANTRAILER_API ATrailerPlayer : public APawn
 {

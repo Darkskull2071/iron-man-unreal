@@ -10,7 +10,7 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/SkyLight.h"
 #include "Components/SkyLightComponent.h"
-#include "Engine/SkyAtmosphere.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/PostProcessVolume.h"
@@ -98,7 +98,7 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Big city v0.1.0 - WASD walk, Shift sprint, Space jump, F fly");
+	BannerText = TEXT("Iron Man Game Unreal v0.1.1 - WASD walk, Shift sprint, Space jump, F fly");
 	BannerTimer = 9.0f;
 }
 
@@ -238,7 +238,16 @@ void ATrailerGameMode::BuildLighting()
 		SunComp->SetVolumetricScatteringIntensity(0.5f);
 	}
 
-	GetWorld()->SpawnActor<ASkyAtmosphere>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	// Sky atmosphere via component on a plain actor (no ASkyAtmosphere
+	// actor header in UE 5.9 - that missing include broke v0.1.0's build).
+	if (AActor* SkyActor = GetWorld()->SpawnActor<AActor>(
+			FVector::ZeroVector, FRotator::ZeroRotator, Params))
+	{
+		USkyAtmosphereComponent* Atmo = NewObject<USkyAtmosphereComponent>(SkyActor);
+		SkyActor->SetRootComponent(Atmo);
+		SkyActor->AddInstanceComponent(Atmo);
+		Atmo->RegisterComponent();
+	}
 	if (ASkyLight* Sky = GetWorld()->SpawnActor<ASkyLight>(FVector(0, 0, 6000), FRotator::ZeroRotator, Params))
 	{
 		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
@@ -254,8 +263,8 @@ void ATrailerGameMode::BuildLighting()
 		UExponentialHeightFogComponent* FogComp = Fog->GetComponent();
 		FogComp->SetFogDensity(0.0038f);
 		FogComp->SetFogHeightFalloff(0.06f);
-		FogComp->FogInscatteringColor = FLinearColor(0.050f, 0.065f, 0.090f);
-		FogComp->DirectionalInscatteringColor = FLinearColor(0.05f, 0.045f, 0.035f);
+		FogComp->FogInscatteringLuminance = FLinearColor(0.050f, 0.065f, 0.090f);
+		FogComp->DirectionalInscatteringLuminance = FLinearColor(0.05f, 0.045f, 0.035f);
 		FogComp->SetVolumetricFog(true);
 		FogComp->VolumetricFogExtinctionScale = 0.30f;
 		FogComp->VolumetricFogAlbedo = FColor(150, 170, 205);
