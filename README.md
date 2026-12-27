@@ -1,4 +1,4 @@
-# Iron Man Game Unreal v0.1.2 (Big City + in-Unreal updater)
+# Iron Man Game Unreal v0.1.3 (Big City + modular facades)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -11,6 +11,26 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
+
+## What's new in v0.1.3 (modular facades — updater test)
+
+- **Modular facades:** plain tower boxes + window bands are replaced by
+  a facade system built from instanced modules on all four faces of
+  every tier: window panels (lit warm/cool, reflective, dark), vertical
+  piers/mullions, floor bands, cornice/parapet crowns, and a ground
+  floor storefront module with sloped awning + signage glow strip.
+- **Four styles by building:** glass curtain wall, stone grid, brick,
+  and modern slab, so downtown reads varied instead of uniform boxes.
+- **Still Ally-first:** facade modules are scaled cubes in the same
+  colour-bucket instanced meshes (static, no collision, no shadows),
+  so the whole facade system is a handful of extra draw calls. The
+  exact facade instance + bucket count is logged at Play
+  (`[City] modular facade instances: ...`).
+- **This release is the updater test:** open v0.1.2, Play, press **U**
+  (should offer v0.1.3), press **U again** to install, then close
+  Unreal, reopen the project, Yes to rebuild. Facades = update worked.
+- Design unchanged otherwise: big city + plain base player, no
+  suit/combat; streets, river, train, traffic, spawn unchanged.
 
 ## What's new in v0.1.2 (update from inside Unreal)
 
@@ -56,7 +76,7 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 - **Big dense downtown, ~900 m across:** tight Manhattan-style grid of
   avenues and streets, hundreds of towers (glass, limestone, brick,
   concrete) with setback tiers, antennas, water towers, rooftop boxes,
-  window bands and storefront glow. Tallest in the core (~230 m),
+  modular facades (window panels, piers, floor bands, storefronts with awnings). Tallest in the core (~230 m),
   stepping down toward the edges, with a backdrop skyline ring fading
   into the haze so the city feels like it keeps going.
 - **Chicago flavour:** a river cutting through downtown with stone
@@ -121,13 +141,13 @@ Built to run on the Ally Z1 first, look pretty second:
 
 ## Honest status
 
-- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.2 is
+- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.3 is
   statically audited only (braces, includes, UE 5.9 API patterns). First
   Play on the Ally is the real test — send a screenshot of any compile
   error, black screen, or weird lighting and it gets fixed from there.
 - The Windows SDK / C++ workload finished installing (confirmed in the
   2026-12-27 build log); v0.1.0 then failed only on the SkyAtmosphere
-  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 compile + city visibility is the pending test.
+  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 added the updater + city mobility fix; v0.1.3 compile, facade look/perf, and the U-key update from v0.1.2 are the pending tests.
 - Expect the editor itself to be heavy on the Z1. Play-in-editor on Low,
   720p–1080p, is the realistic target; a packaged build would run better.
 - Materials are flat colours on basic shapes — the look comes from

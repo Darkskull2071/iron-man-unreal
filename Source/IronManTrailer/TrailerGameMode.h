@@ -14,7 +14,7 @@ class UMaterialInstanceDynamic;
 class UInstancedStaticMeshComponent;
 class UAudioComponent;
 
-// Brand-new Unreal project (v0.1.2), separate from the Unity cave game and
+// Brand-new Unreal project (v0.1.3), separate from the Unity cave game and
 // from the older Unreal cave experiment. Tucker's direction for the start:
 // JUST a big city, Chicago / New York style (dense downtown skyscrapers,
 // tight avenues, elevated loop train, river with bridges), with a plain
@@ -43,7 +43,7 @@ public:
 
 	void PlaySfx(int32 Kind); // 0 jump 1 land 2 fly toggle
 
-	// In-Unreal updater (v0.1.2): U checks GitHub, U again installs.
+	// In-Unreal updater (v0.1.3): U checks GitHub, U again installs.
 	// Install copies new Source/Config/Content over the project (backup
 	// first); Tucker then restarts Unreal and rebuilds - a compiled
 	// module cannot hot-swap itself.
@@ -81,6 +81,11 @@ private:
 	void BuildWorld();
 	void BuildLighting();
 	void BuildCity();
+	// Modular facades (v0.1.3): instanced window panels, piers, floor
+	// bands, storefronts and cornices in the same ISM buckets.
+	void AddFacade(float Bx, float By, float W, float D, float BaseZ, float Height,
+		int32 Style, bool bGroundFloor, FRandomStream& Rand);
+	int32 FacadeInstances = 0;
 	void BuildRiverAndBridges();
 	void BuildElevatedLoop();
 	void BuildTraffic();

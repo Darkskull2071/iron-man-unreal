@@ -47,6 +47,16 @@ namespace
 	const FLinearColor TrainCol(0.72f, 0.74f, 0.78f);
 	const FLinearColor TrainStripe(0.72f, 0.15f, 0.11f);
 	const FLinearColor PadCol(0.20f, 0.85f, 0.55f);
+	// Modular facade palette (v0.1.3).
+	const FLinearColor FacadeGlassLit(1.00f, 0.72f, 0.34f);
+	const FLinearColor FacadeGlassReflect(0.34f, 0.52f, 0.72f);
+	const FLinearColor FacadeGlassDark(0.10f, 0.14f, 0.20f);
+	const FLinearColor FacadeStonePier(0.74f, 0.70f, 0.62f);
+	const FLinearColor FacadeBrickPier(0.52f, 0.32f, 0.22f);
+	const FLinearColor FacadeAwningRed(0.55f, 0.16f, 0.13f);
+	const FLinearColor FacadeAwningTeal(0.10f, 0.42f, 0.44f);
+	const FLinearColor FacadeAwningNavy(0.13f, 0.20f, 0.42f);
+	const FLinearColor FacadeSignGlow(0.25f, 0.85f, 0.80f);
 
 	// City layout (cm). Tight Manhattan-ish grid: avenues along Y and
 	// streets along X every 60 m, dense blocks between them. A Chicago-
@@ -98,7 +108,7 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Iron Man Game Unreal v0.1.2 - WASD walk, Shift sprint, Space jump, F fly, U update");
+	BannerText = TEXT("Iron Man Game Unreal v0.1.3 - WASD walk, Shift sprint, Space jump, F fly, U update");
 	BannerTimer = 9.0f;
 	CheckForUpdate(); // silent auto-check; banner only if an update exists
 }
@@ -296,6 +306,110 @@ void ATrailerGameMode::BuildLighting()
 	}
 }
 
+
+void ATrailerGameMode::AddFacade(float Bx, float By, float W, float D, float BaseZ,
+	float Height, int32 Style, bool bGroundFloor, FRandomStream& Rand)
+{
+	// Styles: 0 glass curtain wall, 1 stone grid, 2 brick, 3 modern slab.
+	// Every module is a scaled cube in an existing colour bucket: static
+	// mobility (city root is static), no collision, no shadows, so tens
+	// of thousands of facade pieces cost a handful of draw calls.
+	const FLinearColor PierCol = (Style == 1) ? FacadeStonePier
+		: (Style == 2) ? FacadeBrickPier
+		: (Style == 3) ? MetalDark : SteelBlue;
+	const FLinearColor BandCol = (Style == 1) ? Limestone
+		: (Style == 2) ? BrickDark : MetalMid;
+	const float LitChance = (Style == 0) ? 0.16f : 0.28f;
+	const float GroundH = bGroundFloor ? 560.0f : 160.0f;
+	const float UsableH = FMath::Max(Height - GroundH - 140.0f, 300.0f);
+	const int32 Rows = FMath::Clamp(FMath::RoundToInt(UsableH / 820.0f), 1, 20);
+	const float RowH = UsableH / Rows;
+
+	// Cornice / parapet crown module at the top of this tier.
+	Box(FVector(Bx, By, BaseZ + Height - 45.0f), FVector(W + 90.0f, D + 90.0f, 90.0f),
+		BandCol, FRotator::ZeroRotator, false, false);
+	++FacadeInstances;
+
+	for (int32 Face = 0; Face < 4; ++Face)
+	{
+		// Face 0/1: south/north (normal Y, width W). Face 2/3: west/east.
+		const bool bAlongX = Face < 2;
+		const float Sign = (Face % 2 == 0) ? -1.0f : 1.0f;
+		const float FaceW = bAlongX ? W : D;
+		const float HalfDepth = (bAlongX ? D : W) * 0.5f;
+		const int32 Bays = FMath::Clamp(FMath::RoundToInt(FaceW / 520.0f), 3, 8);
+		const float BayW = FaceW / Bays;
+
+		auto Place = [&](float Along, float Out, float Z, float AlongSize,
+			float Thick, float ZSize, const FLinearColor& Col,
+			const FRotator& Rot = FRotator::ZeroRotator)
+		{
+			const FVector Loc = bAlongX
+				? FVector(Bx + Along, By + Sign * (HalfDepth + Out), Z)
+				: FVector(Bx + Sign * (HalfDepth + Out), By + Along, Z);
+			const FVector Size = bAlongX
+				? FVector(AlongSize, Thick, ZSize) : FVector(Thick, AlongSize, ZSize);
+			Box(Loc, Size, Col, Rot, false, false);
+			++FacadeInstances;
+		};
+
+		// Vertical piers / mullions, one full-height module per bay line.
+		for (int32 Bay = 0; Bay <= Bays; ++Bay)
+		{
+			const float Along = -FaceW * 0.5f + Bay * BayW;
+			Place(Along, 8.0f, BaseZ + GroundH + UsableH * 0.5f,
+				(Style == 0) ? 34.0f : 58.0f, 26.0f, UsableH, PierCol);
+		}
+		// Window panel modules + floor bands, row by row.
+		for (int32 Row = 0; Row < Rows; ++Row)
+		{
+			const float Z = BaseZ + GroundH + RowH * (Row + 0.5f);
+			Place(0.0f, 10.0f, BaseZ + GroundH + RowH * Row,
+				FaceW * 0.99f, 30.0f, (Style == 1) ? 52.0f : 34.0f, BandCol);
+			for (int32 Bay = 0; Bay < Bays; ++Bay)
+			{
+				const float Along = -FaceW * 0.5f + BayW * (Bay + 0.5f);
+				const float Roll = Rand.FRand();
+				FLinearColor Panel;
+				if (Roll < LitChance)
+				{
+					Panel = (Rand.FRand() < 0.72f) ? FacadeGlassLit : WindowCool;
+				}
+				else if (Style == 0)
+				{
+					Panel = (Roll < 0.62f) ? FacadeGlassReflect : FacadeGlassDark;
+				}
+				else
+				{
+					Panel = (Roll < 0.55f) ? FacadeGlassDark : GlassDark;
+				}
+				Place(Along, 4.0f, Z, BayW - 62.0f, 14.0f, RowH - 72.0f, Panel);
+			}
+		}
+
+		if (bGroundFloor)
+		{
+			// Storefront module: glass base, awning, signage glow strip.
+			Place(0.0f, 6.0f, BaseZ + 250.0f, FaceW * 0.92f, 16.0f, 420.0f,
+				(Rand.FRand() < 0.5f) ? WindowWarm : FacadeGlassReflect);
+			const FLinearColor AwningCols[] = {
+				FacadeAwningRed, FacadeAwningTeal, FacadeAwningNavy };
+			const FLinearColor Awning = AwningCols[Rand.RandRange(0, 2)];
+			// Sloped awning: tilt around the face's horizontal axis.
+			// Roll for north/south faces, pitch for east/west, outer
+			// edge down either way.
+			const FRotator AwningRot = bAlongX
+				? FRotator(0, 0, Sign * 24.0f) : FRotator(-Sign * 24.0f, 0, 0);
+			Place(0.0f, 95.0f, BaseZ + 500.0f, FaceW * 0.94f, 190.0f, 22.0f,
+				Awning, AwningRot);
+			const FLinearColor SignCols[] = {
+				FacadeSignGlow, WindowWarm, TrainStripe, WindowCool };
+			Place(0.0f, 14.0f, BaseZ + 545.0f, FaceW * 0.80f, 20.0f, 46.0f,
+				SignCols[Rand.RandRange(0, 3)]);
+		}
+	}
+}
+
 void ATrailerGameMode::BuildCity()
 {
 	const float Extent = (GridHalf + 1) * BlockPitch; // 48000
@@ -408,7 +522,8 @@ void ATrailerGameMode::BuildCity()
 					: Rand.FRandRange(1750, 2250);
 				const float HeightCap = FMath::Clamp(23000.0f - Dist * 0.34f, 4200.0f, 23000.0f);
 				const float H = Rand.FRandRange(HeightCap * 0.45f, HeightCap);
-				const FLinearColor Col = TowerCols[BuildingIndex % 10];
+				const int32 StyleIndex = BuildingIndex % 10;
+				const FLinearColor Col = TowerCols[StyleIndex];
 				++BuildingIndex;
 				float Bx = Cx + Ox;
 				const float By = Cy + Oy;
@@ -458,28 +573,19 @@ void ATrailerGameMode::BuildCity()
 					AddInstance(ConeMesh, FVector(Bx - TopW * 0.26f, By + TopD * 0.24f, TopZ + 650),
 						FVector(360, 360, 240), MetalDark, FRotator::ZeroRotator, false, true);
 				}
-				// Window bands on all four faces, instanced, no
-				// collision, no shadows - cheap skyline sparkle.
-				const int32 Bands = FMath::Clamp(static_cast<int32>(Tier1H / 1500.0f), 2, 10);
-				for (int32 Band = 1; Band <= Bands; ++Band)
+				// Modular facades (v0.1.3) on every tier, style by
+				// building seed: glass / stone / brick / modern slab.
+				const int32 FacadeStyle = (StyleIndex == 5 || StyleIndex == 6) ? 2
+					: (StyleIndex == 3 || StyleIndex == 4 || StyleIndex == 9) ? 1
+					: (StyleIndex == 7) ? 3 : 0;
+				AddFacade(Bx, By, W, D, 0.0f, Tier1H, FacadeStyle, true, Rand);
+				if (H > 11000.0f)
 				{
-					const float Z = Tier1H * Band / (Bands + 1.0f);
-					const FLinearColor Win = ((Band + BuildingIndex) % 3 == 0)
-						? WindowWarm : WindowCool;
-					Box(FVector(Bx, By - D * 0.5f - 7, Z), FVector(W * 0.88f, 12, 150),
-						Win, FRotator::ZeroRotator, false, false);
-					Box(FVector(Bx, By + D * 0.5f + 7, Z), FVector(W * 0.88f, 12, 150),
-						Win, FRotator::ZeroRotator, false, false);
-					Box(FVector(Bx - W * 0.5f - 7, By, Z), FVector(12, D * 0.88f, 150),
-						Win, FRotator::ZeroRotator, false, false);
-					Box(FVector(Bx + W * 0.5f + 7, By, Z), FVector(12, D * 0.88f, 150),
-						Win, FRotator::ZeroRotator, false, false);
+					AddFacade(Bx, By, W * 0.74f, D * 0.74f, Tier1H, H * 0.26f,
+						FacadeStyle, false, Rand);
+					AddFacade(Bx, By, W * 0.5f, D * 0.5f, Tier1H + H * 0.26f,
+						H - Tier1H - H * 0.26f, FacadeStyle, false, Rand);
 				}
-				// Street-level storefront glow strip.
-				Box(FVector(Bx, By - D * 0.5f - 8, 260), FVector(W * 0.92f, 14, 340),
-					WindowWarm, FRotator::ZeroRotator, false, false);
-				Box(FVector(Bx, By + D * 0.5f + 8, 260), FVector(W * 0.92f, 14, 340),
-					WindowWarm, FRotator::ZeroRotator, false, false);
 			}
 
 			// Street lamps at block corners (downtown only, perf).
@@ -510,6 +616,8 @@ void ATrailerGameMode::BuildCity()
 		Box(FVector(Bx, By, H * 0.5f), FVector(W, W, H),
 			TowerCols[i % 10], FRotator(0, Rand.FRandRange(0, 45), 0), false, false);
 	}
+	UE_LOG(LogTemp, Log, TEXT("[City] modular facade instances: %d, ISM buckets: %d"),
+		FacadeInstances, Buckets.Num());
 }
 
 void ATrailerGameMode::BuildRiverAndBridges()
@@ -851,7 +959,7 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 }
 
 // ---------------------------------------------------------------------
-// In-Unreal updater (v0.1.2). U checks GitHub; U again downloads the
+// In-Unreal updater (v0.1.2, still current). U checks GitHub; U again downloads the
 // repo zip and copies Source/Config/Content/updates over this project
 // (old Source/Config backed up to Saved/Update/ first; Binaries,
 // Intermediate, Saved and .git are never touched). The compiled module
@@ -869,7 +977,7 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 
-const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.2");
+const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.3");
 
 namespace
 {
