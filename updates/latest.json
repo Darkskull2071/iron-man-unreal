@@ -1,5 +1,5 @@
 {
-  "version": "0.1.5",
+  "version": "0.1.6",
   "url": "https://github.com/Darkskull2071/iron-man-unreal/archive/refs/heads/main.zip",
-  "notes": "PBR textures + endless city. Press U, U again to install, then restart Unreal and rebuild."
+  "notes": "Updater forces rebuild + PBR + endless city. Press U, U again to install, then close Unreal, reopen the project, Yes to rebuild."
 }

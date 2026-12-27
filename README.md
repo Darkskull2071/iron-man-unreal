@@ -1,4 +1,4 @@
-# Iron Man Game Unreal v0.1.5 (Endless city + PBR textures)
+# Iron Man Game Unreal v0.1.6 (Updater forces rebuild)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -11,6 +11,27 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
+
+## What's new in v0.1.6 (updater forces rebuild — hotfix)
+
+- **Fixes "update installed but launch never rebuilds":** v0.1.5
+  copied over fine, but reopening the project never prompted a
+  rebuild and the old module kept loading. The install script now,
+  after copying: verifies `Config/DefaultGame.ini` really contains
+  the new `ProjectVersion` (banner + log if not), touches all
+  `Source` files and the `.uproject` to now, and deletes the built
+  module (`Binaries/Win64/UnrealEditor-IronManTrailer*` DLL/PDB and
+  `UnrealEditor.modules`, renamed aside if the running editor locks
+  the DLL) plus the module `Intermediate` build dirs. With the
+  binaries gone, the next launch **must** prompt to rebuild.
+- Every install step is logged to `Saved/Update/install.log`.
+- **Recovery for the stuck v0.1.5 install (one time, manual):**
+  close Unreal, delete the project's `Binaries` folder (and
+  `Intermediate` too if it still won't prompt), reopen
+  `IronManTrailer.uproject`, say **Yes** to rebuild. HUD should then
+  read the new version. From v0.1.6 on, updates do this themselves.
+- PBR textures + endless city from v0.1.5 included; design
+  unchanged otherwise: big city + plain base player, no suit/combat.
 
 ## What's new in v0.1.5 (PBR textures + endless city)
 
@@ -74,8 +95,9 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
   press **U**. If a newer version exists, the HUD banner says so —
   press **U again** and it downloads the update and installs it over
   this project (old `Source`/`Config` backed up to
-  `Saved/Update/backup-<version>/` first; `Binaries`, `Intermediate`,
-  `Saved` and `.git` are never touched).
+  `Saved/Update/backup-<version>/` first; `Saved` and `.git` are
+  never touched; since v0.1.6 the built module binaries are deleted
+  on purpose so the rebuild prompt is forced — see v0.1.6 above).
 - **One honest last step:** a compiled module can't replace itself, so
   after installing, close Unreal, reopen `IronManTrailer.uproject`,
   and say **Yes** to rebuild. That's the whole update — no manual
@@ -178,13 +200,13 @@ Built to run on the Ally Z1 first, look pretty second:
 
 ## Honest status
 
-- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.5 is
+- **Not runtime-tested.** Friday's VM has no Unreal binary, so v0.1.6 is
   statically audited only (braces, includes, UE 5.9 API patterns). First
   Play on the Ally is the real test — send a screenshot of any compile
   error, black screen, or weird lighting and it gets fixed from there.
 - The Windows SDK / C++ workload finished installing (confirmed in the
   2026-12-27 build log); v0.1.0 then failed only on the SkyAtmosphere
-  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 added the updater + city mobility fix; v0.1.3 added modular facades; v0.1.4 switches the updater to the GitHub API; v0.1.5 adds endless chunks + procedural PBR. Compile, chunk streaming/perf, PBR look, and the U-key update are the pending tests.
+  header fixed above. v0.1.1 compiled and PIE started on the Ally (attach errors above); v0.1.2 added the updater + city mobility fix; v0.1.3 added modular facades; v0.1.4 switches the updater to the GitHub API; v0.1.5 adds endless chunks + procedural PBR (its U install copied but launch never prompted a rebuild — old module kept loading); v0.1.6 makes the updater delete the old binaries so the rebuild prompt is forced. Compile, chunk streaming/perf, PBR look, and the forced-rebuild update are the pending tests.
 - Expect the editor itself to be heavy on the Z1. Play-in-editor on Low,
   720p–1080p, is the realistic target; a packaged build would run better.
 - PBR textures are procedural and generated at Play; if the parent

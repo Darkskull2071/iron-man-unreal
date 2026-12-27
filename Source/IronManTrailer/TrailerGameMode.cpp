@@ -120,7 +120,7 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Iron Man Game Unreal v0.1.5 - WASD walk, Shift sprint, Space jump, F fly, U update");
+	BannerText = TEXT("Iron Man Game Unreal v0.1.6 - WASD walk, Shift sprint, Space jump, F fly, U update");
 	BannerTimer = 9.0f;
 	CheckForUpdate(); // silent auto-check; banner only if an update exists
 }
@@ -1527,11 +1527,16 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 // ---------------------------------------------------------------------
 // In-Unreal updater (v0.1.2, API manifest since v0.1.4). U checks GitHub; U again downloads the
 // repo zip and copies Source/Config/Content/updates over this project
-// (old Source/Config backed up to Saved/Update/ first; Binaries,
-// Intermediate, Saved and .git are never touched). The compiled module
-// cannot replace itself, so after installing Tucker closes Unreal,
-// reopens the .uproject and says Yes to rebuild. That restart is the
-// honest last step - everything before it happens in-game.
+// (old Source/Config backed up to Saved/Update/ first; Saved and .git
+// are never touched). Since v0.1.6 the install also verifies the copied
+// DefaultGame.ini version, touches Source/.uproject timestamps, and
+// deletes (or renames, if the running editor locks it) the built module
+// DLL/PDB + UnrealEditor.modules and the module Intermediate dirs -
+// v0.1.5 installed fine but the next launch never prompted a rebuild
+// because the old binaries still looked up to date, so the old module
+// kept loading. With the binaries gone the rebuild prompt is forced:
+// Tucker closes Unreal, reopens the .uproject and says Yes to rebuild.
+// Everything is logged to Saved/Update/install.log.
 // ---------------------------------------------------------------------
 
 #include "HttpModule.h"
@@ -1543,7 +1548,7 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 
-const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.5");
+const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.6");
 
 namespace
 {
@@ -1742,14 +1747,25 @@ void ATrailerGameMode::OnZipResponse(FHttpRequestPtr Request, FHttpResponsePtr R
 
 	// PowerShell does the extract + copy: Expand-Archive handles the
 	// GitHub archive top folder (iron-man-unreal-main/), the backup
-	// keeps the old Source/Config, and only project files are copied -
-	// Binaries/Intermediate/Saved/.git are preserved.
+	// keeps the old Source/Config, and only project files are copied.
+	// Saved/.git are preserved; the built module binaries are removed
+	// on purpose (v0.1.6) to force the rebuild prompt.
 	const FString ExtractDir = UpdateDir / TEXT("extract");
 	const FString BackupDir = UpdateDir / FString::Printf(TEXT("backup-%s"), GameVersion);
+	const FString LogPath = UpdateDir / TEXT("install.log");
+	// v0.1.6: after copying, verify the ini version, touch timestamps,
+	// and remove/rename the built module binaries so the next launch
+	// MUST rebuild (v0.1.5 installed but never prompted, old module
+	// kept loading). The running editor locks the loaded DLL, so a
+	// failed delete falls back to renaming it aside. All steps log to
+	// Saved/Update/install.log; exit 2 = copied version mismatch.
 	const FString Script = FString::Printf(TEXT(
 		"$ErrorActionPreference = 'Stop'\n"
+		"$zip = %s; $extract = %s; $proj = %s; $backup = %s; $log = %s; $ver = %s\n"
+		"function Log($m) { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) }\n"
 		"try {\n"
-		"  $zip = %s; $extract = %s; $proj = %s; $backup = %s\n"
+		"  if (Test-Path $log) { Remove-Item $log -Force }\n"
+		"  Log ('install start: update to v' + $ver)\n"
 		"  if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }\n"
 		"  Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force\n"
 		"  $src = $extract\n"
@@ -1758,18 +1774,47 @@ void ATrailerGameMode::OnZipResponse(FHttpRequestPtr Request, FHttpResponsePtr R
 		"    if ($d) { $src = $d.FullName }\n"
 		"  }\n"
 		"  if (-not (Test-Path (Join-Path $src 'Source'))) { throw 'No Source folder in update zip' }\n"
+		"  Log ('extracted from ' + $src)\n"
 		"  New-Item -ItemType Directory -Force -Path $backup | Out-Null\n"
 		"  foreach ($i in @('Source','Config')) {\n"
 		"    $s = Join-Path $proj $i\n"
 		"    if (Test-Path $s) { Copy-Item $s -Destination $backup -Recurse -Force }\n"
 		"  }\n"
+		"  Log ('backed up old Source/Config to ' + $backup)\n"
 		"  foreach ($i in @('Source','Config','Content','updates','README.md','IronManTrailer.uproject')) {\n"
 		"    $s = Join-Path $src $i\n"
-		"    if (Test-Path $s) { Copy-Item $s -Destination $proj -Recurse -Force }\n"
+		"    if (Test-Path $s) { Copy-Item $s -Destination $proj -Recurse -Force; Log ('copied ' + $i) }\n"
 		"  }\n"
+		"  $iniText = Get-Content -LiteralPath (Join-Path $proj 'Config\\DefaultGame.ini') -Raw\n"
+		"  if ($iniText -notmatch [regex]::Escape('ProjectVersion=' + $ver)) {\n"
+		"    Log ('VERSION MISMATCH: DefaultGame.ini does not contain ProjectVersion=' + $ver)\n"
+		"    exit 2\n"
+		"  }\n"
+		"  Log ('verified ProjectVersion=' + $ver + ' in DefaultGame.ini')\n"
+		"  $now = Get-Date\n"
+		"  Get-ChildItem (Join-Path $proj 'Source') -Recurse -File | ForEach-Object { $_.LastWriteTime = $now }\n"
+		"  (Get-Item (Join-Path $proj 'IronManTrailer.uproject')).LastWriteTime = $now\n"
+		"  Log 'touched Source + uproject timestamps to now'\n"
+		"  $bin = Join-Path $proj 'Binaries\\Win64'\n"
+		"  if (Test-Path $bin) {\n"
+		"    Get-ChildItem $bin -File | Where-Object { $_.Name -like 'UnrealEditor-IronManTrailer*' -or $_.Name -eq 'UnrealEditor.modules' } | ForEach-Object {\n"
+		"      $f = $_\n"
+		"      try { Remove-Item $f.FullName -Force -ErrorAction Stop; Log ('deleted binary ' + $f.Name) }\n"
+		"      catch {\n"
+		"        try { Move-Item $f.FullName ($f.FullName + '.old-' + $ver) -Force -ErrorAction Stop; Log ('renamed locked binary ' + $f.Name) }\n"
+		"        catch { Log ('WARNING could not remove ' + $f.Name + ': ' + $_.Exception.Message) }\n"
+		"      }\n"
+		"    }\n"
+		"  }\n"
+		"  foreach ($rel in @('Intermediate\\Build\\Win64\\UnrealEditor\\Inc\\IronManTrailer','Intermediate\\Build\\Win64\\UnrealEditor\\IronManTrailer')) {\n"
+		"    $d = Join-Path $proj $rel\n"
+		"    if (Test-Path $d) { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue; Log ('removed ' + $rel) }\n"
+		"  }\n"
+		"  Log 'install complete - rebuild forced on next launch'\n"
 		"  exit 0\n"
-		"} catch { Write-Error $_; exit 1 }\n"),
-		*PsQuote(ZipPath), *PsQuote(ExtractDir), *PsQuote(ProjectDir), *PsQuote(BackupDir));
+		"} catch { try { Log ('FAILED: ' + $_.Exception.Message) } catch {}; Write-Error $_; exit 1 }\n"),
+		*PsQuote(ZipPath), *PsQuote(ExtractDir), *PsQuote(ProjectDir),
+		*PsQuote(BackupDir), *PsQuote(LogPath), *PsQuote(PendingVersion));
 
 	const FString ScriptPath = UpdateDir / TEXT("install-update.ps1");
 	if (!FFileHelper::SaveStringToFile(Script, *ScriptPath,
@@ -1794,14 +1839,22 @@ void ATrailerGameMode::OnZipResponse(FHttpRequestPtr Request, FHttpResponsePtr R
 	{
 		UpdateState = 4;
 		SetUpdateStatus(FString::Printf(
-			TEXT("Update v%s installed - close Unreal, reopen the project, Yes to rebuild"),
+			TEXT("Update v%s installed, old binaries removed - close Unreal, reopen the project, Yes to rebuild"),
 			*PendingVersion), 20.0f);
+	}
+	else if (bRan && ReturnCode == 2)
+	{
+		UpdateState = 2;
+		SetUpdateStatus(FString::Printf(
+			TEXT("Install copied wrong version (expected v%s) - check Saved/Update/install.log, press U to retry"),
+			*PendingVersion), 14.0f);
+		UE_LOG(LogTemp, Error, TEXT("[Updater] Version mismatch after copy, see install.log"));
 	}
 	else
 	{
 		UpdateState = 2;
 		SetUpdateStatus(FString::Printf(
-			TEXT("Install failed (code %d) - press U to retry; backup in Saved/Update"),
+			TEXT("Install failed (code %d) - press U to retry; see Saved/Update/install.log"),
 			ReturnCode), 10.0f);
 		UE_LOG(LogTemp, Error, TEXT("[Updater] PowerShell failed (%d): %s"), ReturnCode, *StdErr);
 	}
