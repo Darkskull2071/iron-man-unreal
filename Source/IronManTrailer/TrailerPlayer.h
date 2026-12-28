@@ -46,6 +46,7 @@ private:
 	UPROPERTY() TMap<FString, TObjectPtr<UAnimSequence>> SuitAnims;
 	FString CurrentAnim;
 	bool bSuitLoaded = false;
+	float BodyYaw = 0.0f; // suit faces movement, camera orbits freely
 
 	FVector Velocity = FVector::ZeroVector;
 	bool bFlying = false;

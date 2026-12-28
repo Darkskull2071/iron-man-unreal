@@ -275,6 +275,14 @@ void ATrailerPlayer::ApplyQuality()
 	if (QualityTier == 0)
 	{
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.MotionBlurQuality 0"));
+		// Upscaling (v0.1.1): FSR plugin is not in this UE 5.9 install
+		// (AMD FidelityFX plugin is a separate download), so use TSR
+		// with the quality-tier screen percentage. FSR CVars are set
+		// too so they take effect if the plugin is added later.
+		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.AntiAliasingMethod 4"));
+		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.TSR.History.ScreenPercentage 200"));
+		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.FidelityFX.FSR3.Enabled 1"));
+		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.FidelityFX.FSR3.QualityMode 2"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.ShadowQuality 1"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.PostProcessQuality 1"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.EffectsQuality 1"));
@@ -335,7 +343,7 @@ void ATrailerPlayer::UpdatePose(float DeltaSeconds, float RightInput)
 	const FRotator Current = BodyRoot->GetRelativeRotation();
 	BodyRoot->SetRelativeRotation(FRotator(
 		FMath::FInterpTo(Current.Pitch, TargetPitch, DeltaSeconds, 4.5f),
-		0.0f,
+		FMath::FixedTurn(Current.Yaw, BodyYaw, DeltaSeconds * 540.0f),
 		FMath::FInterpTo(Current.Roll, -RightInput * (bFlying ? 22.0f : 6.0f),
 			DeltaSeconds, 5.0f)));
 
@@ -395,7 +403,9 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 	if (FMath::Abs(PadLookY) > 0.15f) AddControllerPitchInput(-PadLookY * DeltaSeconds * 90.0f);
 
 	const FRotator Control = GetControlRotation();
-	SetActorRotation(FRotator(0, Control.Yaw, 0));
+	// Orbit camera (v0.1.1): actor does not follow camera yaw; suit
+	// turns toward movement direction so mouse/right-stick can orbit
+	// around and see the front/sides of the suit.
 	const FVector AimDir = Control.Vector();
 	const FVector ForwardYaw = FRotator(0, Control.Yaw, 0).Vector();
 	const FVector RightYaw = FRotationMatrix(FRotator(0, Control.Yaw, 0)).GetUnitAxis(EAxis::Y);
@@ -551,5 +561,13 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 	Camera->FieldOfView = FMath::FInterpTo(Camera->FieldOfView,
 		(bFlying && bSprint) ? 84.0f : 76.0f, DeltaSeconds, 3.0f);
 
+	// Suit faces horizontal movement direction (orbit camera).
+	{
+		const FVector FlatVel(Velocity.X, Velocity.Y, 0);
+		if (FlatVel.SizeSquared() > 400.0f)
+		{
+			BodyYaw = FlatVel.Rotation().Yaw;
+		}
+	}
 	UpdatePose(DeltaSeconds, Right);
 }

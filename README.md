@@ -1,4 +1,4 @@
-# Iron Man Game Unreal v0.1 (endless city + Mark 43 suit)
+# Iron Man Game Unreal v0.1.1 (orbit camera + upscaling)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -12,7 +12,18 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
 
-## What's new in v0.1 (version reset — endless city + Mark 43 suit)
+## What's new in v0.1.1 (orbit camera + upscaling)
+
+- **Orbit camera:** mouse / right stick orbits around the suit so you
+  can see the front and sides; the suit turns toward its movement
+  direction instead of locking to the camera. Flight camera unchanged.
+- **Upscaling:** the AMD FidelityFX FSR plugin is not part of this
+  UE 5.9 install (separate download), so v0.1.1 uses **TSR** with the
+  F2 quality-tier screen percentage (Low 75% / Medium 90% / High 100%).
+  FSR3 CVars are also set, so adding the AMD plugin later enables FSR
+  without a code change.
+
+## Previously: v0.1 (version reset — endless city + Mark 43 suit)
 
 - **Version reset per Tucker:** this is the new v0.1 on the
   iron-man-unreal repo. The in-game updater will not downgrade an

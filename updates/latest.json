@@ -1,5 +1,5 @@
 {
-  "version": "0.1",
+  "version": "0.1.1",
   "url": "https://github.com/Darkskull2071/iron-man-unreal/archive/refs/heads/main.zip",
-  "notes": "v0.1 - endless city + Mark 43 suit. Version reset: install from zip once (updater will not downgrade 0.1.7), delete Binaries+Intermediate, reopen and rebuild."
+  "notes": "v0.1.1 - orbit camera around suit + TSR upscaling (FSR plugin not in UE 5.9 install; FSR CVars set for later). Suit assets in zip; GitHub archive lacks suit binaries."
 }
