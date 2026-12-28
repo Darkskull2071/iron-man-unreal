@@ -4,6 +4,10 @@
 #include "Camera/CameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Animation/AnimSequence.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -44,6 +48,14 @@ ATrailerPlayer::ATrailerPlayer()
 
 	BodyRoot = CreateDefaultSubobject<USceneComponent>(TEXT("BodyRoot"));
 	BodyRoot->SetupAttachment(Capsule);
+
+	SuitMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("SuitMesh"));
+	SuitMesh->SetupAttachment(BodyRoot);
+	SuitMesh->SetRelativeLocation(FVector(0, 0, -95));
+	SuitMesh->SetRelativeRotation(FRotator(0, -90, 0)); // glTF suit faces +Y, pawn forward is +X
+	SuitMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SuitMesh->SetCastShadow(true);
+	SuitMesh->SetVisibility(false);
 
 	ArmL = CreateDefaultSubobject<USceneComponent>(TEXT("ArmL"));
 	ArmL->SetupAttachment(BodyRoot);
@@ -146,8 +158,113 @@ void ATrailerPlayer::BeginPlay()
 		}
 	}
 
+	SetupSuit();
+
 	// ROG Ally default: start on Low scalability. F2 cycles up.
 	ApplyQuality();
+}
+
+
+void ATrailerPlayer::PlaySuitAnim(const FString& Name, float Rate)
+{
+	if (!bSuitLoaded || CurrentAnim == Name)
+	{
+		return;
+	}
+	TObjectPtr<UAnimSequence>* Found = SuitAnims.Find(Name);
+	if (Found && *Found)
+	{
+		SuitMesh->PlayAnimation(*Found, true);
+		SuitMesh->SetPlayRate(Rate);
+		CurrentAnim = Name;
+	}
+}
+
+void ATrailerPlayer::SetupSuit()
+{
+	USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr,
+		TEXT("/Game/Suit/mark43_ue5/SkeletalMeshes/mark43_ue5.mark43_ue5"));
+	if (!Mesh)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[Suit] mark43_ue5 not found, grey fallback"));
+		return;
+	}
+	SuitMesh->SetSkeletalMesh(Mesh);
+	SuitMesh->SetVisibility(true);
+	bSuitLoaded = true;
+
+	// Hide the grey base body parts; suit is the player now.
+	TArray<UStaticMeshComponent*> Parts;
+	GetComponents<UStaticMeshComponent>(Parts);
+	for (UStaticMeshComponent* Comp : Parts)
+	{
+		if (Comp)
+		{
+			Comp->SetVisibility(false);
+			Comp->SetCastShadow(false);
+		}
+	}
+
+	// Materials: parent /Game/Suit/M_Suit with texture params, one MID
+	// per slot (Clean + Internal + LED, in GLB primitive order).
+	UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/Suit/M_Suit.M_Suit"));
+	if (Parent)
+	{
+		struct FSlot { const TCHAR* Base; const TCHAR* Normal; const TCHAR* Rough; const TCHAR* Metal; float MetalVal; };
+		const FSlot Slots[] = {
+			{ TEXT("mark43_head_arms_BaseColor"), TEXT("mark43_head_arms_Normal"), TEXT("mark43_head_arms_Roughness"), nullptr, 0.85f },
+			{ TEXT("mark43_head_arms_internal_BaseColor"), TEXT("mark43_head_arms_internal_Normal"), TEXT("mark43_head_arms_internal_Roughness"), TEXT("mark43_head_arms_internal_Metallic"), 0.9f },
+			{ TEXT("mark43_torso_BaseColor"), TEXT("mark43_torso_Normal"), TEXT("mark43_torso_Roughness"), nullptr, 0.85f },
+			{ TEXT("mark43_torso_internal_BaseColor"), TEXT("mark43_torso_internal_Normal"), TEXT("mark43_torso_internal_Roughness"), TEXT("mark43_torso_internal_Metallic"), 0.9f },
+			{ TEXT("mark43_legs_BaseColor"), TEXT("mark43_legs_Normal"), TEXT("mark43_legs_Roughness"), nullptr, 0.85f },
+			{ TEXT("mark43_legs_internal_BaseColor"), TEXT("mark43_legs_internal_Normal"), TEXT("mark43_legs_internal_Roughness"), TEXT("mark43_legs_internal_Metallic"), 0.9f },
+		};
+		auto LoadTex = [](const TCHAR* Name) -> UTexture2D*
+		{
+			if (!Name) { return nullptr; }
+			return LoadObject<UTexture2D>(nullptr,
+				*FString::Printf(TEXT("/Game/Suit/Textures/%s.%s"), Name, Name));
+		};
+		for (int32 i = 0; i < 6; ++i)
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Parent, this);
+			if (!MID) { continue; }
+			if (UTexture2D* T = LoadTex(Slots[i].Base)) { MID->SetTextureParameterValue(TEXT("BaseColorTex"), T); }
+			if (UTexture2D* T = LoadTex(Slots[i].Normal)) { MID->SetTextureParameterValue(TEXT("NormalTex"), T); }
+			if (UTexture2D* T = LoadTex(Slots[i].Rough)) { MID->SetTextureParameterValue(TEXT("RoughnessTex"), T); }
+			if (UTexture2D* T = LoadTex(Slots[i].Metal)) { MID->SetTextureParameterValue(TEXT("MetallicTex"), T); }
+			MID->SetScalarParameterValue(TEXT("MetallicValue"), Slots[i].MetalVal);
+			SuitMesh->SetMaterial(i, MID);
+		}
+		// LED slot (eyes / arc reactor): emissive cyan-white.
+		UMaterialInstanceDynamic* Led = UMaterialInstanceDynamic::Create(Parent, this);
+		if (Led)
+		{
+			Led->SetVectorParameterValue(TEXT("EmissiveColor"),
+				FLinearColor(0.65f, 0.9f, 1.0f));
+			Led->SetScalarParameterValue(TEXT("EmissiveStrength"), 6.0f);
+			SuitMesh->SetMaterial(6, Led);
+		}
+	}
+
+	// Animations (single-node playback, switched by movement state).
+	const TCHAR* AnimNames[] = {
+		TEXT("MM_Idle2"), TEXT("MM_Walk_Fwd"), TEXT("MM_Run_Fwd"),
+		TEXT("MM_Jump"), TEXT("MM_Fall_Loop"),
+		TEXT("A_Flight_Idle_A"), TEXT("A_Flight_FastMove_A"),
+	};
+	for (const TCHAR* Name : AnimNames)
+	{
+		UAnimSequence* Anim = LoadObject<UAnimSequence>(nullptr,
+			*FString::Printf(TEXT("/Game/Suit/Animations/%s/SkeletalMeshes/%s_Anim.%s_Anim"), Name, Name, Name));
+		if (Anim)
+		{
+			SuitAnims.Add(Name, Anim);
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("[Suit] loaded, %d anims"), SuitAnims.Num());
+	PlaySuitAnim(TEXT("MM_Idle2"));
 }
 
 void ATrailerPlayer::ApplyQuality()
@@ -157,6 +274,7 @@ void ATrailerPlayer::ApplyQuality()
 	// shadow resolution, view distance, fog grid and screen percentage.
 	if (QualityTier == 0)
 	{
+		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.MotionBlurQuality 0"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.ShadowQuality 1"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.PostProcessQuality 1"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.EffectsQuality 1"));
@@ -227,6 +345,31 @@ void ATrailerPlayer::UpdatePose(float DeltaSeconds, float RightInput)
 	ArmR->SetRelativeRotation(FRotator(ArmBase + Swing * 0.8f, 0, 6));
 	LegL->SetRelativeRotation(FRotator(bFlying ? 6.0f : Swing, 0, 0));
 	LegR->SetRelativeRotation(FRotator(bFlying ? -4.0f : -Swing, 0, 0));
+
+	if (bSuitLoaded)
+	{
+		if (bFlying)
+		{
+			PlaySuitAnim(Velocity.Size() > 1400.0f
+				? TEXT("A_Flight_FastMove_A") : TEXT("A_Flight_Idle_A"));
+		}
+		else if (!bGrounded)
+		{
+			PlaySuitAnim(Velocity.Z > 120.0f ? TEXT("MM_Jump") : TEXT("MM_Fall_Loop"));
+		}
+		else if (Speed > 700.0f)
+		{
+			PlaySuitAnim(TEXT("MM_Run_Fwd"));
+		}
+		else if (bMoving)
+		{
+			PlaySuitAnim(TEXT("MM_Walk_Fwd"));
+		}
+		else
+		{
+			PlaySuitAnim(TEXT("MM_Idle2"));
+		}
+	}
 }
 
 void ATrailerPlayer::Tick(float DeltaSeconds)

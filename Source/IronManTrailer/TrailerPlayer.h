@@ -11,10 +11,13 @@ class USceneComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
+class USkeletalMeshComponent;
+class UAnimSequence;
 
-// Plain base player: neutral grey humanoid from basic shapes, third person.
-// Walk / sprint / jump on the ground, simple fly toggle to explore the city.
-// No suit, no weapons, no effects - the city is the focus for v0.1.3.
+// Mark 43 suit player (v0.1): extracted suit mesh/textures/anims from
+// Tucker old game, driven by the existing walk/sprint/jump/fly movement.
+// No gameplay yet: no repulsors, no combat, no HUD changes. Grey base
+// body remains as fallback if the suit asset fails to load.
 UCLASS()
 class IRONMANTRAILER_API ATrailerPlayer : public APawn
 {
@@ -39,6 +42,10 @@ private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> LegR;
 	TMap<FString, FLinearColor> PartColors;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> SuitMesh;
+	UPROPERTY() TMap<FString, TObjectPtr<UAnimSequence>> SuitAnims;
+	FString CurrentAnim;
+	bool bSuitLoaded = false;
 
 	FVector Velocity = FVector::ZeroVector;
 	bool bFlying = false;
@@ -60,4 +67,6 @@ private:
 	void CycleQuality();
 	void ApplyQuality();
 	void UpdatePose(float DeltaSeconds, float RightInput);
+	void SetupSuit();
+	void PlaySuitAnim(const FString& Name, float Rate = 1.0f);
 };

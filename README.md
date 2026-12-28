@@ -1,18 +1,36 @@
-# Iron Man Game Unreal v0.1.7 (PBR compile hotfix)
+# Iron Man Game Unreal v0.1 (endless city + Mark 43 suit)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
 
-Tucker's direction for the start: **just a big city, like Chicago or
-New York, with a plain base player. No suit yet.** Original homage only:
-no Marvel assets, logos, landmarks, or exact city replica. Everything is
-generated in C++ from engine basic shapes — no binary assets, no .umap.
+Tucker's direction: **our own endless city with his Mark 43 suit models,
+no gameplay yet.** City is generated in C++ from engine basic shapes;
+the suit (mesh, skeleton, Clean textures, animations) was extracted
+from Tucker's old packaged game and imported under `Content/Suit`.
 It opens on Unreal's empty Entry map and builds the city in code at Play.
 
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
 
-## What's new in v0.1.7 (PBR compile hotfix)
+## What's new in v0.1 (version reset — endless city + Mark 43 suit)
+
+- **Version reset per Tucker:** this is the new v0.1 on the
+  iron-man-unreal repo. The in-game updater will not downgrade an
+  installed v0.1.7, so install this build from the zip once: unzip,
+  delete `Binaries` + `Intermediate` if present, open
+  `IronManTrailer.uproject`, **Yes** to rebuild. HUD reads v0.1.
+- **Mark 43 suit player:** extracted from Tucker's old 18 GB UE5.0/5.1
+  City Sample-based packaged game (mappings generated statically,
+  mesh/textures/animations exported to glTF/PSA, imported into UE 5.9).
+  Suit replaces the grey base player; existing walk/sprint/jump/fly
+  movement drives it. **No gameplay yet:** no repulsors, no combat,
+  no HUD changes.
+- Endless chunked city, modular facades, procedural PBR, in-Unreal
+  updater (U) and ROG Ally Low default (F2 quality) included.
+- Compile fixes found on the Ally: shadowed `Owner`/`LogPath`
+  declarations (C4458/C4459) renamed.
+
+## Previously: v0.1.7 (PBR compile hotfix)
 
 - **Fixes the v0.1.5/v0.1.6 compile error** on UE 5.9:
   `Cannot open include file: 'Materials/MaterialEditorOnlyData.h'`.

@@ -1,5 +1,5 @@
 {
-  "version": "0.1.7",
+  "version": "0.1",
   "url": "https://github.com/Darkskull2071/iron-man-unreal/archive/refs/heads/main.zip",
-  "notes": "PBR compile hotfix. If the editor will not open, unzip over the project, delete Binaries+Intermediate, reopen and rebuild."
+  "notes": "v0.1 - endless city + Mark 43 suit. Version reset: install from zip once (updater will not downgrade 0.1.7), delete Binaries+Intermediate, reopen and rebuild."
 }

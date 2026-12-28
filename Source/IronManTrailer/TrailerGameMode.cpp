@@ -121,7 +121,7 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Iron Man Game Unreal v0.1.7 - WASD walk, Shift sprint, Space jump, F fly, U update");
+	BannerText = TEXT("Iron Man Game Unreal v0.1 - WASD walk, Shift sprint, Space jump, F fly, U update");
 	BannerTimer = 9.0f;
 	CheckForUpdate(); // silent auto-check; banner only if an update exists
 }
@@ -495,9 +495,9 @@ UInstancedStaticMeshComponent* ATrailerGameMode::BucketFor(UStaticMesh* Mesh,
 	// Buckets live on the chunk being built, or on the permanent
 	// centre actor (loop/train/traffic) outside chunk generation.
 	// Per-chunk buckets are what let a whole chunk despawn cleanly.
-	AActor* Owner = BuildActor.Get();
+	AActor* BucketOwner = BuildActor.Get();
 	TMap<FString, TObjectPtr<UInstancedStaticMeshComponent>>* Map = BuildBuckets;
-	if (!Owner || !Map)
+	if (!BucketOwner || !Map)
 	{
 		if (!CityActor)
 		{
@@ -515,10 +515,10 @@ UInstancedStaticMeshComponent* ATrailerGameMode::BucketFor(UStaticMesh* Mesh,
 				Root->RegisterComponent();
 			}
 		}
-		Owner = CityActor.Get();
+		BucketOwner = CityActor.Get();
 		Map = &Buckets;
 	}
-	if (!Owner || !Map)
+	if (!BucketOwner || !Map)
 	{
 		return nullptr;
 	}
@@ -530,7 +530,7 @@ UInstancedStaticMeshComponent* ATrailerGameMode::BucketFor(UStaticMesh* Mesh,
 	{
 		return *Found;
 	}
-	UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(Owner);
+	UInstancedStaticMeshComponent* Comp = NewObject<UInstancedStaticMeshComponent>(BucketOwner);
 	Comp->SetStaticMesh(Mesh);
 	Comp->SetMaterial(0, MaterialFor(Color, Surface));
 	Comp->SetMobility(bMovable ? EComponentMobility::Movable : EComponentMobility::Static);
@@ -538,8 +538,8 @@ UInstancedStaticMeshComponent* ATrailerGameMode::BucketFor(UStaticMesh* Mesh,
 		: ECollisionEnabled::NoCollision);
 	Comp->SetCastShadow(bCastShadow);
 	Comp->bUseAsOccluder = bCollide;
-	Owner->AddInstanceComponent(Comp);
-	Comp->AttachToComponent(Owner->GetRootComponent(),
+	BucketOwner->AddInstanceComponent(Comp);
+	Comp->AttachToComponent(BucketOwner->GetRootComponent(),
 		FAttachmentTransformRules::KeepWorldTransform);
 	Comp->RegisterComponent();
 	Map->Add(Key, Comp);
@@ -1552,7 +1552,7 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 
-const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.7");
+const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1");
 
 namespace
 {
@@ -1756,7 +1756,7 @@ void ATrailerGameMode::OnZipResponse(FHttpRequestPtr Request, FHttpResponsePtr R
 	// on purpose (v0.1.6) to force the rebuild prompt.
 	const FString ExtractDir = UpdateDir / TEXT("extract");
 	const FString BackupDir = UpdateDir / FString::Printf(TEXT("backup-%s"), GameVersion);
-	const FString LogPath = UpdateDir / TEXT("install.log");
+	const FString InstallLogPath = UpdateDir / TEXT("install.log");
 	// v0.1.6: after copying, verify the ini version, touch timestamps,
 	// and remove/rename the built module binaries so the next launch
 	// MUST rebuild (v0.1.5 installed but never prompted, old module
@@ -1818,7 +1818,7 @@ void ATrailerGameMode::OnZipResponse(FHttpRequestPtr Request, FHttpResponsePtr R
 		"  exit 0\n"
 		"} catch { try { Log ('FAILED: ' + $_.Exception.Message) } catch {}; Write-Error $_; exit 1 }\n"),
 		*PsQuote(ZipPath), *PsQuote(ExtractDir), *PsQuote(ProjectDir),
-		*PsQuote(BackupDir), *PsQuote(LogPath), *PsQuote(PendingVersion));
+		*PsQuote(BackupDir), *PsQuote(InstallLogPath), *PsQuote(PendingVersion));
 
 	const FString ScriptPath = UpdateDir / TEXT("install-update.ps1");
 	if (!FFileHelper::SaveStringToFile(Script, *ScriptPath,
