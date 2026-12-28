@@ -28,7 +28,7 @@ void ATrailerHUD::DrawHUD()
 	const FColor Gold(255, 190, 90);
 	const FColor Pale(205, 215, 228);
 
-	DrawText(TEXT("IRON MAN GAME UNREAL v0.1.2"), Gold, 28, 20, Small, 1.1f);
+	DrawText(TEXT("IRON MAN GAME UNREAL v0.1.3"), Gold, 28, 20, Small, 1.1f);
 
 	if (!GM->UpdateStatus.IsEmpty())
 	{
@@ -42,7 +42,7 @@ void ATrailerHUD::DrawHUD()
 			const float SpeedKmh = Player->GetVelocity().Size() * 0.036f;
 			const float AltM = FMath::Max(0.0f, Player->GetActorLocation().Z - 105.0f) / 100.0f;
 			DrawText(FString::Printf(TEXT("%s   %.0f km/h   alt %.0f m"),
-				Player->IsFlying() ? TEXT("FLYING") : TEXT("ON FOOT"), SpeedKmh, AltM),
+				Player->IsAiming() ? TEXT("AIMING") : (Player->IsFastFlight() ? TEXT("FAST FLIGHT") : (Player->IsFlying() ? TEXT("FLYING") : TEXT("ON FOOT"))), SpeedKmh, AltM),
 				FColor::White, 28, 46, Large, 1.2f);
 		}
 	}
@@ -58,8 +58,8 @@ void ATrailerHUD::DrawHUD()
 
 	DrawText(FString::Printf(TEXT("Quality: %s   [U] update   [M] mute   [R] restart"), *GM->QualityLabel),
 		Pale, 28, H - 36, Small, 1.0f);
-	DrawText(TEXT("WASD move   Shift sprint / fast fly   Space jump / up   Ctrl down"),
+	DrawText(TEXT("Space jump, Space again fly/cancel   Shift fast flight   RMB aim"),
 		Pale, W - 620, H - 64, Small, 1.0f);
-	DrawText(TEXT("F fly toggle   X brake   Alt dash   F2 quality"),
+	DrawText(TEXT("C dodge   1/2 flight type   WASD steer   Ctrl down   F2 quality"),
 		Pale, W - 620, H - 38, Small, 1.0f);
 }

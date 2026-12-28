@@ -31,6 +31,9 @@ public:
 	virtual void BeginPlay() override;
 
 	bool IsFlying() const { return bFlying; }
+	bool IsAiming() const { return bAiming; }
+	bool IsFastFlight() const { return bFastFlight; }
+	int32 GetFlightType() const { return FlightType; }
 	FVector GetVelocity() const { return Velocity; }
 
 private:
@@ -74,6 +77,11 @@ private:
 	bool bPrevFlyToggle = false;
 	bool bPrevDodge = false;
 	bool bPrevUpdate = false;
+	bool bPrevJump = false;
+	bool bAiming = false;
+	bool bFastFlight = false;
+	int32 FlightType = 3;
+	float LandingTimer = 0.0f; // superhero landing pose // old game: 5 flight types, 1/2 cycle
 
 	UStaticMeshComponent* AddPart(USceneComponent* Parent, const FString& Name, UStaticMesh* Mesh,
 		const FVector& Loc, const FVector& SizeCm, const FLinearColor& Color,

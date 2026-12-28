@@ -51,6 +51,7 @@ public:
 	float BannerTimer = 0.0f;
 
 	void PlaySfx(int32 Kind); // 0 jump 1 land 2 fly toggle
+	void SetDayNight(bool bNight);
 
 	// In-Unreal updater (v0.1.3): U checks GitHub, U again installs.
 	// Install copies new Source/Config/Content over the project (backup

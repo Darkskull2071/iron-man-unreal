@@ -123,7 +123,7 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Iron Man Game Unreal v0.1.2 - WASD walk, Shift sprint, Space jump, F fly, U update");
+	BannerText = TEXT("Iron Man Game Unreal v0.1.3 - Space jump, Space again fly, Shift fast flight, RMB aim, U update");
 	BannerTimer = 9.0f;
 	CheckForUpdate(); // silent auto-check; banner only if an update exists
 }
@@ -699,6 +699,19 @@ void ATrailerGameMode::UpdateChunks(bool bInitial)
 		}
 		Chunks.Remove(Coord);
 	}
+}
+
+void ATrailerGameMode::SetDayNight(bool bNight)
+{
+	// Old game: B day / N night.
+	if (Sun && Sun->GetComponent())
+	{
+		Sun->SetActorRotation(bNight ? FRotator(-18, 210, 0) : FRotator(-52, 38, 0));
+		Sun->GetComponent()->SetIntensity(bNight ? 0.55f : 6.4f);
+		Sun->GetComponent()->SetLightColor(bNight
+			? FLinearColor(0.55f, 0.68f, 1.0f) : FLinearColor(1.0f, 0.88f, 0.72f));
+	}
+	SetUpdateStatus(bNight ? TEXT("Night [B] day") : TEXT("Day [N] night"), 2.0f);
 }
 
 void ATrailerGameMode::BuildLighting()
@@ -1601,7 +1614,7 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 
-const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.2");
+const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.3");
 
 namespace
 {

@@ -1,4 +1,4 @@
-# Iron Man Game Unreal v0.1.2 (procedural walking animations + visual fixes)
+# Iron Man Game Unreal v0.1.3 (old-game flight mechanics)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -12,7 +12,25 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
 
-## What's new in v0.1.2 (procedural walking animations + visual fixes)
+## What's new in v0.1.3 (old-game flight mechanics)
+
+From Tucker's old game (PleaseFridayUseThis) tutorial:
+- **Toggle Flight Mode:** Space jump, Space again in air = flight,
+  fly in camera direction, Space again cancels, land by hitting
+  ground while facing down. F still toggles as fallback.
+- **Fast Flight:** hold Left Shift (RB) in flight — auto-flies in
+  camera direction, no movement input needed. Release cancels.
+- **Aiming:** Right Mouse (LT) in flight — aim viewpoint, suit
+  always faces camera direction, camera pulls in, FOV tightens.
+- **Dodge:** C (B) in fast flight, toward camera facing
+  (no input = upward dodge).
+- **Flight types:** 1/2 cycles 5 speed types in flight.
+- Reactor/eyes emissive brightened; feet toe-forward correction,
+  chest straightened, torso material less chrome-blue (Tucker photo fix).
+- Superhero landing (hit ground in fast flight), takeoff
+  (forward + look up + hold Shift), B day / N night.
+
+## Previously: v0.1.2 (procedural walking animations + visual fixes)
 
 - **Brand-new walking animations:** procedural gait system in C++
   (distance-driven phase so feet don't skate, pelvis bob/sway/roll,

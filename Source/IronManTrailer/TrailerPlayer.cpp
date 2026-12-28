@@ -225,12 +225,12 @@ void ATrailerPlayer::SetupSuit()
 	{
 		struct FSlot { const TCHAR* Base; const TCHAR* Normal; const TCHAR* Rough; const TCHAR* Metal; float MetalVal; };
 		const FSlot Slots[] = {
-			{ TEXT("mark43_head_arms_BaseColor"), TEXT("mark43_head_arms_Normal"), TEXT("mark43_head_arms_Roughness"), nullptr, 0.55f },
-			{ TEXT("mark43_head_arms_internal_BaseColor"), TEXT("mark43_head_arms_internal_Normal"), TEXT("mark43_head_arms_internal_Roughness"), TEXT("mark43_head_arms_internal_Metallic"), 0.9f },
-			{ TEXT("mark43_torso_BaseColor"), TEXT("mark43_torso_Normal"), TEXT("mark43_torso_Roughness"), nullptr, 0.55f },
-			{ TEXT("mark43_torso_internal_BaseColor"), TEXT("mark43_torso_internal_Normal"), TEXT("mark43_torso_internal_Roughness"), TEXT("mark43_torso_internal_Metallic"), 0.9f },
-			{ TEXT("mark43_legs_BaseColor"), TEXT("mark43_legs_Normal"), TEXT("mark43_legs_Roughness"), nullptr, 0.55f },
-			{ TEXT("mark43_legs_internal_BaseColor"), TEXT("mark43_legs_internal_Normal"), TEXT("mark43_legs_internal_Roughness"), TEXT("mark43_legs_internal_Metallic"), 0.9f },
+			{ TEXT("mark43_head_arms_BaseColor"), TEXT("mark43_head_arms_Normal"), TEXT("mark43_head_arms_Roughness"), nullptr, 0.32f },
+			{ TEXT("mark43_head_arms_internal_BaseColor"), TEXT("mark43_head_arms_internal_Normal"), TEXT("mark43_head_arms_internal_Roughness"), TEXT("mark43_head_arms_internal_Metallic"), 0.42f },
+			{ TEXT("mark43_torso_BaseColor"), TEXT("mark43_torso_Normal"), TEXT("mark43_torso_Roughness"), nullptr, 0.32f },
+			{ TEXT("mark43_torso_internal_BaseColor"), TEXT("mark43_torso_internal_Normal"), TEXT("mark43_torso_internal_Roughness"), TEXT("mark43_torso_internal_Metallic"), 0.42f },
+			{ TEXT("mark43_legs_BaseColor"), TEXT("mark43_legs_Normal"), TEXT("mark43_legs_Roughness"), nullptr, 0.32f },
+			{ TEXT("mark43_legs_internal_BaseColor"), TEXT("mark43_legs_internal_Normal"), TEXT("mark43_legs_internal_Roughness"), TEXT("mark43_legs_internal_Metallic"), 0.42f },
 		};
 		auto LoadTex = [](const TCHAR* Name) -> UTexture2D*
 		{
@@ -255,7 +255,7 @@ void ATrailerPlayer::SetupSuit()
 		{
 			Led->SetVectorParameterValue(TEXT("EmissiveColor"),
 				FLinearColor(0.65f, 0.9f, 1.0f));
-			Led->SetScalarParameterValue(TEXT("EmissiveStrength"), 6.0f);
+			Led->SetScalarParameterValue(TEXT("EmissiveStrength"), 10.0f); // v0.1.3 reactor/eyes
 			SuitPose->SetMaterial(6, Led);
 		}
 	}
@@ -438,19 +438,37 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 	const bool bMuteKey = PC->IsInputKeyDown(EKeys::M);
 	if (bMuteKey && !bPrevMute) GM->bMuted = !GM->bMuted;
 	bPrevMute = bMuteKey;
+	if (PC->WasInputKeyJustPressed(EKeys::B)) GM->SetDayNight(false);
+	if (PC->WasInputKeyJustPressed(EKeys::N)) GM->SetDayNight(true);
+	LandingTimer = FMath::Max(0.0f, LandingTimer - DeltaSeconds);
 
+	// v0.1.3 old-game scheme (PleaseFridayUseThis tutorial):
+	// Space jump; Space again in air = flight mode; Space again
+	// in flight cancels. F / pad top stays as fallback toggle.
+	const bool bJumpKey = PC->IsInputKeyDown(EKeys::SpaceBar)
+		|| PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom);
+	const bool bJumpPressed = bJumpKey && !bPrevJump;
+	bPrevJump = bJumpKey;
+	if (bJumpPressed && !bGrounded)
+	{
+		bFlying = !bFlying;
+		if (bFlying && Velocity.Z < 200.0f) Velocity.Z = 420.0f;
+		GM->PlaySfx(2);
+	}
 	const bool bFlyKey = PC->IsInputKeyDown(EKeys::F)
 		|| PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Top);
 	if (bFlyKey && !bPrevFlyToggle)
 	{
 		bFlying = !bFlying;
-		if (bFlying && Velocity.Z < 300.0f)
-		{
-			Velocity.Z = 620.0f; // hop into flight
-		}
+		if (bFlying && Velocity.Z < 300.0f) Velocity.Z = 620.0f;
 		GM->PlaySfx(2);
 	}
 	bPrevFlyToggle = bFlyKey;
+	// Flight type 1/2 (old game: 5 types) cycles speed/accel scale.
+	if (bFlying && PC->WasInputKeyJustPressed(EKeys::One))
+		FlightType = FlightType <= 1 ? 5 : FlightType - 1;
+	if (bFlying && PC->WasInputKeyJustPressed(EKeys::Two))
+		FlightType = FlightType >= 5 ? 1 : FlightType + 1;
 
 	// Movement input.
 	float Forward = 0.0f, Right = 0.0f, Up = 0.0f;
@@ -462,24 +480,39 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 	const float PadY = PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftY);
 	if (FMath::Abs(PadY) > 0.15f) Forward += PadY;
 	if (FMath::Abs(PadX) > 0.15f) Right += PadX;
-	if (PC->IsInputKeyDown(EKeys::SpaceBar)
-		|| PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Bottom)) Up += 1.0f;
-	if (PC->IsInputKeyDown(EKeys::LeftControl) || PC->IsInputKeyDown(EKeys::C)
+	if (!bFlying && bJumpKey) Up += 1.0f; // jump handled on ground
+	if (bFlying && PC->IsInputKeyDown(EKeys::E)) Up += 1.0f;
+	if (PC->IsInputKeyDown(EKeys::LeftControl)
 		|| PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Right)) Up -= 1.0f;
+	// C is old-game Dodge (below), no longer descend.
 
-	const bool bSprint = PC->IsInputKeyDown(EKeys::LeftShift)
-		|| PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTrigger) > 0.35f;
+	// Old game: LShift/RB in flight = Fast Flight (auto camera dir).
+	// On ground Shift still sprints. LT is Aiming, not sprint.
+	const bool bFastKey = PC->IsInputKeyDown(EKeys::LeftShift)
+		|| PC->IsInputKeyDown(EKeys::Gamepad_RightShoulder);
+	const bool bSprint = !bFlying && bFastKey;
+	bFastFlight = bFlying && bFastKey;
+	bAiming = bFlying && (PC->IsInputKeyDown(EKeys::RightMouseButton)
+		|| PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTrigger) > 0.35f);
 	const bool bBrake = PC->IsInputKeyDown(EKeys::X)
 		|| PC->IsInputKeyDown(EKeys::Gamepad_LeftThumbstick);
 
 	// Dodge / dash burst (exploration movement, no suit effects).
-	const bool bDodgeKey = PC->IsInputKeyDown(EKeys::LeftAlt)
-		|| PC->IsInputKeyDown(EKeys::Gamepad_RightThumbstick);
-	if (bDodgeKey && !bPrevDodge && DodgeCooldown <= 0.0f)
+	const bool bDodgeKey = PC->IsInputKeyDown(EKeys::C)
+		|| PC->IsInputKeyDown(EKeys::Gamepad_FaceButton_Right)
+		|| PC->IsInputKeyDown(EKeys::LeftAlt);
+	if (bDodgeKey && !bPrevDodge && DodgeCooldown <= 0.0f
+		&& (!bFlying || bFastFlight || PC->IsInputKeyDown(EKeys::LeftAlt)))
 	{
-		const FVector DodgeDir = (FMath::Abs(Right) > 0.1f)
-			? RightYaw * FMath::Sign(Right) : ForwardYaw;
-		Velocity += DodgeDir * (bFlying ? 1900.0f : 1250.0f);
+		// Old game: dodge toward camera facing; no input = upward.
+		FVector DodgeDir;
+		if (bFlying && FMath::Abs(Right) < 0.1f && FMath::Abs(Forward) < 0.1f)
+			DodgeDir = FVector::UpVector;
+		else if (FMath::Abs(Right) > 0.1f)
+			DodgeDir = RightYaw * FMath::Sign(Right);
+		else
+			DodgeDir = bFlying ? AimDir : ForwardYaw;
+		Velocity += DodgeDir.GetSafeNormal() * (bFlying ? 2100.0f : 1250.0f);
 		DodgeCooldown = 0.9f;
 		GM->PlaySfx(2);
 	}
@@ -487,19 +520,32 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 
 	if (bFlying)
 	{
-		// Simple exploration flight: hover damping, Shift = fast.
-		const float MaxSpeed = bSprint ? 5200.0f : 2100.0f;
-		const float Accel = bSprint ? 6200.0f : 3600.0f;
-		FVector Wish = ForwardYaw * Forward + RightYaw * Right + FVector::UpVector * Up;
-		if (bSprint && Forward > 0.1f)
+		// Old-game flight: move in camera direction. Normal flight
+		// steers with WASD relative to camera; Fast Flight (Shift)
+		// auto-flies camera direction with no movement input needed;
+		// Aiming (RMB) slows to a hover-aim, suit faces camera dir.
+		const float TypeScale = 0.55f + 0.22f * FlightType; // 0.77..1.65
+		const float MaxSpeed = (bFastFlight ? 5600.0f : (bAiming ? 1100.0f : 2300.0f)) * TypeScale;
+		const float Accel = (bFastFlight ? 6800.0f : 3800.0f) * TypeScale;
+		FVector Wish;
+		if (bFastFlight)
 		{
-			Wish = AimDir * Forward + RightYaw * Right + FVector::UpVector * Up * 0.6f;
+			Wish = AimDir + RightYaw * Right * 0.35f;
+		}
+		else if (bAiming)
+		{
+			Wish = ForwardYaw * Forward + RightYaw * Right + FVector::UpVector * Up;
+		}
+		else
+		{
+			Wish = AimDir * Forward + RightYaw * Right + FVector::UpVector * Up * 0.7f;
+			if (Forward < -0.1f) Wish = -ForwardYaw + RightYaw * Right;
 		}
 		if (!Wish.IsNearlyZero())
 		{
 			Velocity += Wish.GetSafeNormal() * Accel * DeltaSeconds;
 		}
-		const float Damp = bBrake ? 6.5f : (Wish.IsNearlyZero() ? 2.2f : 0.5f);
+		const float Damp = bBrake ? 6.5f : (Wish.IsNearlyZero() ? 2.4f : 0.35f);
 		Velocity = FMath::VInterpTo(Velocity, FVector::ZeroVector, DeltaSeconds, Damp);
 		if (Velocity.Size() > MaxSpeed)
 		{
@@ -510,6 +556,14 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 	{
 		// Ground: walk / sprint, gravity, jump.
 		const float WalkSpeed = bSprint ? 900.0f : 540.0f;
+		// Old-game takeoff: forward + look up + hold fast flight.
+		if (bGrounded && Forward > 0.1f && Control.Pitch > 18.0f
+			&& PC->IsInputKeyDown(EKeys::LeftShift))
+		{
+			bFlying = true; bFastFlight = true;
+			Velocity = AimDir * 1500.0f + FVector::UpVector * 500.0f;
+			bGrounded = false; GM->PlaySfx(2);
+		}
 		const FVector Wish = ForwardYaw * Forward + RightYaw * Right;
 		FVector Horizontal(Velocity.X, Velocity.Y, 0);
 		Horizontal = FMath::VInterpTo(Horizontal,
@@ -552,9 +606,18 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 				{
 					GM->PlaySfx(1); // landing thud
 				}
-				if (bFlying && Up < -0.1f && Velocity.Size() < 450.0f)
+				// Old game: land by hitting ground while facing down.
+				if (bFlying && bFastFlight && Velocity.Size() > 1400.0f)
 				{
-					bFlying = false; // touched down
+					// Superhero landing: hit ground in fast flight.
+					bFlying = false; bFastFlight = false; bAiming = false;
+					Velocity = FVector::ZeroVector; LandingTimer = 0.85f;
+					GM->PlaySfx(1);
+				}
+				else if (bFlying && (AimDir.Z < -0.35f || Up < -0.1f)
+					&& Velocity.Size() < 1400.0f)
+				{
+					bFlying = false; bFastFlight = false; bAiming = false;
 				}
 			}
 			const FVector Slide = (Sub - Normal * FVector::DotProduct(Sub, Normal))
@@ -572,18 +635,25 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 	SetActorLocation(Loc);
 
 	// Camera pulls back a little at flight speed.
-	const float TargetArm = (bFlying && Velocity.Size() > 2600.0f) ? 820.0f : 560.0f;
+	const float TargetArm = bAiming ? 380.0f : ((bFlying && Velocity.Size() > 2600.0f) ? 820.0f : 560.0f);
 	SpringArm->TargetArmLength = FMath::FInterpTo(
 		SpringArm->TargetArmLength, TargetArm, DeltaSeconds, 3.0f);
 	Camera->FieldOfView = FMath::FInterpTo(Camera->FieldOfView,
-		(bFlying && bSprint) ? 84.0f : 76.0f, DeltaSeconds, 3.0f);
+		bFastFlight ? 86.0f : (bAiming ? 68.0f : 76.0f), DeltaSeconds, 3.0f);
 
 	// Suit faces horizontal movement direction (orbit camera).
 	{
-		const FVector FlatVel(Velocity.X, Velocity.Y, 0);
-		if (FlatVel.SizeSquared() > 400.0f)
+		if (bAiming || bFastFlight)
 		{
-			BodyYaw = FlatVel.Rotation().Yaw;
+			BodyYaw = Control.Yaw; // old game: faces camera direction
+		}
+		else
+		{
+			const FVector FlatVel(Velocity.X, Velocity.Y, 0);
+			if (FlatVel.SizeSquared() > 400.0f)
+			{
+				BodyYaw = FlatVel.Rotation().Yaw;
+			}
 		}
 	}
 	UpdatePose(DeltaSeconds, Right);
@@ -659,6 +729,35 @@ void ATrailerPlayer::SetupThrusters(UMaterialInterface* Parent)
 		Light->RegisterComponent();
 		ThrusterLights.Add(Light);
 	}
+	// Arc reactor glow disc on chest front (pawn forward +X),
+	// guarantees reactor reads even if LED slot mapping is off.
+	{
+		UStaticMeshComponent* Reactor = NewObject<UStaticMeshComponent>(this);
+		Reactor->SetStaticMesh(SphereMesh);
+		Reactor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Reactor->SetCastShadow(false);
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Parent, this);
+		if (MID)
+		{
+			MID->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.75f, 0.93f, 1.0f));
+			MID->SetScalarParameterValue(TEXT("EmissiveStrength"), 12.0f);
+			Reactor->SetMaterial(0, MID);
+		}
+		AddInstanceComponent(Reactor);
+		Reactor->AttachToComponent(BodyRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		Reactor->SetRelativeLocation(FVector(-21.0f, 0.0f, 48.0f));
+		Reactor->SetRelativeScale3D(FVector(0.035f, 0.085f, 0.085f));
+		Reactor->RegisterComponent();
+		UPointLightComponent* RLight = NewObject<UPointLightComponent>(this);
+		RLight->SetCastShadows(false);
+		RLight->SetIntensity(260.0f);
+		RLight->SetAttenuationRadius(260.0f);
+		RLight->SetLightColor(FLinearColor(0.65f, 0.88f, 1.0f));
+		AddInstanceComponent(RLight);
+		RLight->AttachToComponent(BodyRoot, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		RLight->SetRelativeLocation(FVector(-34.0f, 0.0f, 48.0f));
+		RLight->RegisterComponent();
+	}
 }
 
 void ATrailerPlayer::ApplyProceduralPose(float DeltaSeconds)
@@ -668,6 +767,15 @@ void ATrailerPlayer::ApplyProceduralPose(float DeltaSeconds)
 		return;
 	}
 	SuitPose->CopyPoseFromSkeletalComponent(SuitMesh);
+	// v0.1.3 corrective pose (Tucker photo: feet splayed ~90deg,
+	// chest twisted in base idle). Toe-forward foot yaw correction
+	// always applied; spine counter-yaw straightens the chest.
+	RotateBone(TEXT("foot_l"), FVector(0, 0, 1), 38.0f);
+	RotateBone(TEXT("foot_r"), FVector(0, 0, 1), -38.0f);
+	RotateBone(TEXT("ball_l"), FVector(0, 0, 1), 12.0f);
+	RotateBone(TEXT("ball_r"), FVector(0, 0, 1), -12.0f);
+	RotateBone(TEXT("spine_02"), FVector(0, 0, 1), -6.0f);
+	RotateBone(TEXT("spine_03"), FVector(0, 0, 1), -6.0f);
 
 	const float Speed = Velocity.Size2D();
 	const float FlySpeed = Velocity.Size();
@@ -719,14 +827,14 @@ void ATrailerPlayer::ApplyProceduralPose(float DeltaSeconds)
 				EBoneSpaces::ComponentSpace);
 		}
 		RotateBone(TEXT("pelvis"), FVector(0, 1, 0), FMath::Cos(Phi) * 3.0f * A);
-		RotateBone(TEXT("pelvis"), FVector(0, 0, 1), FMath::Sin(Phi) * 7.0f * A);
+		RotateBone(TEXT("pelvis"), FVector(0, 0, 1), FMath::Sin(Phi) * 3.0f * A);
 
 		// Spine: slight forward lean (authored, no lateral lean),
 		// chest counter-rotates against pelvis.
 		const float Lean = FMath::Lerp(3.5f, 9.0f, RunAlpha) * A;
 		RotateBone(TEXT("spine_01"), FVector(1, 0, 0), -Lean * 0.4f);
 		RotateBone(TEXT("spine_02"), FVector(1, 0, 0), -Lean * 0.35f);
-		RotateBone(TEXT("spine_02"), FVector(0, 0, 1), -FMath::Sin(Phi) * 5.0f * A);
+		RotateBone(TEXT("spine_02"), FVector(0, 0, 1), -FMath::Sin(Phi) * 2.0f * A);
 		RotateBone(TEXT("spine_03"), FVector(1, 0, 0), -Lean * 0.25f);
 		RotateBone(TEXT("neck"), FVector(1, 0, 0), Lean * 0.55f); // head stays level
 		RotateBone(TEXT("head"), FVector(1, 0, 0), Lean * 0.3f);
@@ -763,6 +871,19 @@ void ATrailerPlayer::ApplyProceduralPose(float DeltaSeconds)
 		}
 	}
 
+	if (LandingTimer > 0.0f)
+	{
+		// Superhero landing crouch: one knee down, fist to ground.
+		const float L = FMath::Sin(FMath::Clamp(LandingTimer / 0.85f, 0.0f, 1.0f) * PI);
+		RotateBone(TEXT("thigh_l"), FVector(1, 0, 0), 62.0f * L);
+		RotateBone(TEXT("calf_l"), FVector(1, 0, 0), -78.0f * L);
+		RotateBone(TEXT("thigh_r"), FVector(1, 0, 0), -38.0f * L);
+		RotateBone(TEXT("calf_r"), FVector(1, 0, 0), -88.0f * L);
+		RotateBone(TEXT("spine_02"), FVector(1, 0, 0), -26.0f * L);
+		RotateBone(TEXT("upperarm_r"), FVector(1, 0, 0), 58.0f * L);
+		RotateBone(TEXT("upperarm_l"), FVector(1, 0, 0), -34.0f * L);
+		RotateBone(TEXT("head"), FVector(1, 0, 0), 14.0f * L);
+	}
 	if (FlightBlend > 0.01f)
 	{
 		// Flight pose: fast = arms swept back along the body, legs
