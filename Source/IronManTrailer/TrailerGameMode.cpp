@@ -35,15 +35,15 @@
 namespace
 {
 	const FLinearColor Asphalt(0.11f, 0.11f, 0.13f);
-	const FLinearColor Sidewalk(0.40f, 0.40f, 0.42f);
-	const FLinearColor PlazaCol(0.38f, 0.36f, 0.33f);
+	const FLinearColor Sidewalk(0.29f, 0.29f, 0.31f);
+	const FLinearColor PlazaCol(0.26f, 0.24f, 0.22f);
 	const FLinearColor RoadLine(0.90f, 0.75f, 0.22f);
 	const FLinearColor Crosswalk(0.80f, 0.82f, 0.85f);
-	const FLinearColor GlassBlue(0.20f, 0.36f, 0.54f);
-	const FLinearColor GlassTeal(0.15f, 0.40f, 0.44f);
+	const FLinearColor GlassBlue(0.13f, 0.26f, 0.42f);
+	const FLinearColor GlassTeal(0.09f, 0.30f, 0.34f);
 	const FLinearColor GlassDark(0.13f, 0.18f, 0.26f);
-	const FLinearColor Concrete(0.54f, 0.52f, 0.49f);
-	const FLinearColor Limestone(0.66f, 0.62f, 0.54f);
+	const FLinearColor Concrete(0.40f, 0.38f, 0.35f);
+	const FLinearColor Limestone(0.50f, 0.46f, 0.39f);
 	const FLinearColor BrickCol(0.46f, 0.27f, 0.19f);
 	const FLinearColor BrickDark(0.36f, 0.20f, 0.15f);
 	const FLinearColor DarkTower(0.19f, 0.21f, 0.27f);
@@ -51,19 +51,21 @@ namespace
 	const FLinearColor WindowCool(0.62f, 0.82f, 1.00f);
 	const FLinearColor MetalDark(0.15f, 0.16f, 0.19f);
 	const FLinearColor MetalMid(0.44f, 0.46f, 0.51f);
-	const FLinearColor SteelBlue(0.30f, 0.42f, 0.55f);
+	const FLinearColor SteelBlue(0.20f, 0.30f, 0.42f);
 	const FLinearColor RiverCol(0.10f, 0.34f, 0.42f);
-	const FLinearColor ParkGreen(0.20f, 0.42f, 0.22f);
-	const FLinearColor TreeGreen(0.16f, 0.38f, 0.18f);
+	const FLinearColor ParkGreen(0.13f, 0.32f, 0.15f);
+	const FLinearColor TreeGreen(0.10f, 0.28f, 0.12f);
+	const FLinearColor TreeGreenMid(0.15f, 0.36f, 0.16f);
+	const FLinearColor TreeGreenLight(0.22f, 0.44f, 0.20f);
 	const FLinearColor TrunkCol(0.30f, 0.20f, 0.13f);
 	const FLinearColor TrainCol(0.72f, 0.74f, 0.78f);
 	const FLinearColor TrainStripe(0.72f, 0.15f, 0.11f);
-	const FLinearColor PadCol(0.20f, 0.85f, 0.55f);
+	const FLinearColor PadCol(0.015f, 0.13f, 0.11f);
 	// Modular facade palette (v0.1.3).
 	const FLinearColor FacadeGlassLit(1.00f, 0.72f, 0.34f);
-	const FLinearColor FacadeGlassReflect(0.34f, 0.52f, 0.72f);
+	const FLinearColor FacadeGlassReflect(0.22f, 0.38f, 0.56f);
 	const FLinearColor FacadeGlassDark(0.10f, 0.14f, 0.20f);
-	const FLinearColor FacadeStonePier(0.74f, 0.70f, 0.62f);
+	const FLinearColor FacadeStonePier(0.56f, 0.52f, 0.45f);
 	const FLinearColor FacadeBrickPier(0.52f, 0.32f, 0.22f);
 	const FLinearColor FacadeAwningRed(0.55f, 0.16f, 0.13f);
 	const FLinearColor FacadeAwningTeal(0.10f, 0.42f, 0.44f);
@@ -121,7 +123,7 @@ void ATrailerGameMode::BeginPlay()
 		PC->SetInputMode(FInputModeGameOnly());
 		PC->bShowMouseCursor = false;
 	}
-	BannerText = TEXT("Iron Man Game Unreal v0.1.1 - WASD walk, Shift sprint, Space jump, F fly, U update");
+	BannerText = TEXT("Iron Man Game Unreal v0.1.2 - WASD walk, Shift sprint, Space jump, F fly, U update");
 	BannerTimer = 9.0f;
 	CheckForUpdate(); // silent auto-check; banner only if an update exists
 }
@@ -710,11 +712,11 @@ void ATrailerGameMode::BuildLighting()
 	{
 		UDirectionalLightComponent* SunComp = Sun->GetComponent();
 		SunComp->SetMobility(EComponentMobility::Movable);
-		SunComp->SetIntensity(7.5f);
-		SunComp->SetLightColor(FLinearColor(1.0f, 0.93f, 0.82f));
+		SunComp->SetIntensity(6.4f);
+		SunComp->SetLightColor(FLinearColor(1.0f, 0.88f, 0.72f));
 		SunComp->SetCastShadows(true);
 		// Shadows only matter near the player; cap the distance hard.
-		SunComp->DynamicShadowDistanceMovableLight = 22000.0f;
+		SunComp->DynamicShadowDistanceMovableLight = 15000.0f;
 		SunComp->SetVolumetricScatteringIntensity(0.5f);
 	}
 
@@ -731,8 +733,8 @@ void ATrailerGameMode::BuildLighting()
 	if (ASkyLight* Sky = GetWorld()->SpawnActor<ASkyLight>(FVector(0, 0, 6000), FRotator::ZeroRotator, Params))
 	{
 		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-		Sky->GetLightComponent()->SetIntensity(1.1f);
-		Sky->GetLightComponent()->SetLightColor(FLinearColor(0.62f, 0.74f, 0.95f));
+		Sky->GetLightComponent()->SetIntensity(0.85f);
+		Sky->GetLightComponent()->SetLightColor(FLinearColor(0.45f, 0.60f, 0.88f));
 	}
 
 	// Haze doubles as the draw-distance limiter: far towers fade instead
@@ -757,17 +759,27 @@ void ATrailerGameMode::BuildLighting()
 		PP->bUnbound = true;
 		FPostProcessSettings& S = PP->Settings;
 		S.bOverride_BloomIntensity = true;
-		S.BloomIntensity = 0.35f;
+		S.BloomIntensity = 0.5f;
 		S.bOverride_BloomThreshold = true;
-		S.BloomThreshold = 1.0f;
+		S.BloomThreshold = 0.85f;
 		S.bOverride_VignetteIntensity = true;
 		S.VignetteIntensity = 0.22f;
 		S.bOverride_AutoExposureMinBrightness = true;
-		S.AutoExposureMinBrightness = 0.55f;
+		S.AutoExposureMinBrightness = 0.45f;
 		S.bOverride_AutoExposureMaxBrightness = true;
-		S.AutoExposureMaxBrightness = 1.9f;
+		S.AutoExposureMaxBrightness = 1.35f;
+		S.bOverride_AutoExposureBias = true;
+		S.AutoExposureBias = -0.32f;
+		S.bOverride_ColorSaturation = true;
+		S.ColorSaturation = FVector4(1.14f, 1.14f, 1.14f, 1.0f);
+		S.bOverride_ColorContrast = true;
+		S.ColorContrast = FVector4(1.09f, 1.09f, 1.09f, 1.0f);
+		S.bOverride_ColorGamma = true;
+		S.ColorGamma = FVector4(0.98f, 0.98f, 0.98f, 1.0f);
+		S.bOverride_FilmToe = true;
+		S.FilmToe = 0.42f;
 		S.bOverride_WhiteTemp = true;
-		S.WhiteTemp = 6500.0f;
+		S.WhiteTemp = 5800.0f;
 	}
 }
 
@@ -807,14 +819,14 @@ void ATrailerGameMode::AddFacade(float Bx, float By, float W, float D, float Bas
 
 		auto Place = [&](float Along, float Out, float Z, float AlongSize,
 			float Thick, float ZSize, const FLinearColor& Col,
-			const FRotator& Rot = FRotator::ZeroRotator)
+			const FRotator& Rot = FRotator::ZeroRotator, bool bCollide = false)
 		{
 			const FVector Loc = bAlongX
 				? FVector(Bx + Along, By + Sign * (HalfDepth + Out), Z)
 				: FVector(Bx + Sign * (HalfDepth + Out), By + Along, Z);
 			const FVector Size = bAlongX
 				? FVector(AlongSize, Thick, ZSize) : FVector(Thick, AlongSize, ZSize);
-			Box(Loc, Size, Col, Rot, false, false);
+			Box(Loc, Size, Col, Rot, bCollide, false);
 			++FacadeInstances;
 		};
 
@@ -856,7 +868,8 @@ void ATrailerGameMode::AddFacade(float Bx, float By, float W, float D, float Bas
 		{
 			// Storefront module: glass base, awning, signage glow strip.
 			Place(0.0f, 6.0f, BaseZ + 250.0f, FaceW * 0.92f, 16.0f, 420.0f,
-				(Rand.FRand() < 0.5f) ? WindowWarm : FacadeGlassReflect);
+				(Rand.FRand() < 0.5f) ? WindowWarm : FacadeGlassReflect,
+				FRotator::ZeroRotator, true);
 			const FLinearColor AwningCols[] = {
 				FacadeAwningRed, FacadeAwningTeal, FacadeAwningNavy };
 			const FLinearColor Awning = AwningCols[Rand.RandRange(0, 2)];
@@ -866,11 +879,11 @@ void ATrailerGameMode::AddFacade(float Bx, float By, float W, float D, float Bas
 			const FRotator AwningRot = bAlongX
 				? FRotator(0, 0, Sign * 24.0f) : FRotator(-Sign * 24.0f, 0, 0);
 			Place(0.0f, 95.0f, BaseZ + 500.0f, FaceW * 0.94f, 190.0f, 22.0f,
-				Awning, AwningRot);
+				Awning, AwningRot, true);
 			const FLinearColor SignCols[] = {
 				FacadeSignGlow, WindowWarm, TrainStripe, WindowCool };
 			Place(0.0f, 14.0f, BaseZ + 545.0f, FaceW * 0.80f, 20.0f, 46.0f,
-				SignCols[Rand.RandRange(0, 3)]);
+				SignCols[Rand.RandRange(0, 3)], FRotator::ZeroRotator, true);
 		}
 	}
 }
@@ -970,6 +983,44 @@ void ATrailerGameMode::BuildChunk(FIntPoint Coord)
 	CurrentChunk = nullptr;
 }
 
+void ATrailerGameMode::AddTree(float Tx, float Ty, float Scale, FRandomStream& Rand, float BaseZ)
+{
+	// v0.1.2: layered canopy tree instead of a lollipop sphere.
+	// Tapered trunk (two stacked cylinders), two angled branches,
+	// 4-5 flattened canopy blobs in three greens. Same ISM buckets,
+	// only the main canopy casts shadow (Ally perf).
+	const float TrunkH = 380.0f * Scale;
+	Cyl(FVector(Tx, Ty, BaseZ + TrunkH * 0.32f), 44.0f * Scale, TrunkH * 0.64f, TrunkCol);
+	Cyl(FVector(Tx, Ty, BaseZ + TrunkH * 0.82f), 28.0f * Scale, TrunkH * 0.42f, TrunkCol);
+	for (int32 B = 0; B < 2; ++B)
+	{
+		const float Ang = Rand.FRandRange(0.0f, 360.0f);
+		const float Tilt = Rand.FRandRange(28.0f, 42.0f);
+		const FRotator Rot(Tilt * FMath::Cos(FMath::DegreesToRadians(Ang)),
+			Ang, Tilt * FMath::Sin(FMath::DegreesToRadians(Ang)));
+		Cyl(FVector(Tx, Ty, BaseZ + TrunkH * 0.98f), 15.0f * Scale, 210.0f * Scale,
+			TrunkCol, Rot, false, false);
+	}
+	const FLinearColor Greens[] = { TreeGreen, TreeGreenMid, TreeGreenLight, TreeGreenMid };
+	const float CanopyZ = BaseZ + TrunkH + 150.0f * Scale;
+	AddInstance(SphereMesh, FVector(Tx, Ty, CanopyZ + 60.0f * Scale),
+		FVector(460, 460, 380) * Scale, TreeGreenMid, FRotator::ZeroRotator,
+		false, true);
+	const int32 Blobs = Rand.RandRange(3, 4);
+	for (int32 i = 0; i < Blobs; ++i)
+	{
+		const float Ang = Rand.FRandRange(0.0f, 360.0f);
+		const float Rad = Rand.FRandRange(110.0f, 210.0f) * Scale;
+		const float D = Rand.FRandRange(260.0f, 380.0f) * Scale;
+		AddInstance(SphereMesh,
+			FVector(Tx + FMath::Cos(FMath::DegreesToRadians(Ang)) * Rad,
+				Ty + FMath::Sin(FMath::DegreesToRadians(Ang)) * Rad,
+				CanopyZ + Rand.FRandRange(-40.0f, 130.0f) * Scale),
+			FVector(D, D, D * 0.78f), Greens[i % 4], FRotator::ZeroRotator,
+			false, false);
+	}
+}
+
 void ATrailerGameMode::BuildBlock(int32 BlockX, int32 BlockY)
 {
 	// Deterministic per-block seed: revisiting a chunk after it
@@ -1011,8 +1062,7 @@ void ATrailerGameMode::BuildBlock(int32 BlockX, int32 BlockY)
 			const float A = T * 36.0f * PI / 180.0f;
 			const float Tx = FMath::Cos(A) * 1950.0f;
 			const float Ty = FMath::Sin(A) * 1950.0f;
-			Cyl(FVector(Tx, Ty, 190), 34, 380, TrunkCol);
-			Sph(FVector(Tx, Ty, 560), 430, TreeGreen, false, true);
+			AddTree(Tx, Ty, Rand.FRandRange(0.95f, 1.15f), Rand);
 		}
 		return;
 	}
@@ -1022,8 +1072,7 @@ void ATrailerGameMode::BuildBlock(int32 BlockX, int32 BlockY)
 		{
 			const float Tx = Cx + Rand.FRandRange(-1900, 1900);
 			const float Ty = Cy + Rand.FRandRange(-1900, 1900);
-			Cyl(FVector(Tx, Ty, 210), 36, 420, TrunkCol);
-			Sph(FVector(Tx, Ty, 640), Rand.FRandRange(420, 620), TreeGreen, false, true);
+			AddTree(Tx, Ty, Rand.FRandRange(0.9f, 1.35f), Rand);
 		}
 		Box(FVector(Cx, Cy, 22), FVector(4400, 420, 10), PlazaCol,
 			FRotator::ZeroRotator, false, false, ESurface::Concrete);
@@ -1183,8 +1232,8 @@ void ATrailerGameMode::BuildRiverSegment(FIntPoint Coord)
 		for (int32 Side = -1; Side <= 1; Side += 2)
 		{
 			const float X = RiverX + Side * (RiverHalfWidth + 350.0f);
-			Cyl(FVector(X, Y, 430), 30, 380, TrunkCol, FRotator::ZeroRotator, false, false);
-			Sph(FVector(X, Y, 800), 400, TreeGreen, false, true);
+			FRandomStream TreeRand(static_cast<int32>(Y * 0.37f) + Side * 7919);
+			AddTree(X, Y, TreeRand.FRandRange(0.9f, 1.2f), TreeRand, 245.0f);
 		}
 	}
 	for (int32 i = Coord.Y * ChunkBlocks - 2; i <= Coord.Y * ChunkBlocks + 1; ++i)
@@ -1552,7 +1601,7 @@ void ATrailerGameMode::Tick(float DeltaSeconds)
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
 
-const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.1");
+const TCHAR* const ATrailerGameMode::GameVersion = TEXT("0.1.2");
 
 namespace
 {

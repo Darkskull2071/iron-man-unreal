@@ -96,6 +96,7 @@ private:
 	// elevated loop + train stay as the permanent downtown centrepiece.
 	void BuildChunk(FIntPoint Coord);
 	void BuildBlock(int32 BlockX, int32 BlockY);
+	void AddTree(float Tx, float Ty, float Scale, FRandomStream& Rand, float BaseZ = 0.0f);
 	void BuildRiverSegment(FIntPoint Coord);
 	void UpdateChunks(bool bInitial);
 	FIntPoint ChunkOf(const FVector& Loc) const;

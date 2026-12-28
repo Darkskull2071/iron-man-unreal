@@ -1,4 +1,4 @@
-# Iron Man Game Unreal v0.1.1 (orbit camera + upscaling)
+# Iron Man Game Unreal v0.1.2 (procedural walking animations + visual fixes)
 
 A **brand-new, separate Unreal project** — not part of the Unity game, and not
 an update to the older Unreal cave experiment. Both of those are untouched.
@@ -12,7 +12,25 @@ It opens on Unreal's empty Entry map and builds the city in code at Play.
 **GitHub:** Darkskull2071/iron-man-unreal (its own repo, separate from Unity)
 **Notion:** its own tracklist page, separate from the Iron Man Game tracklist.
 
-## What's new in v0.1.1 (orbit camera + upscaling)
+## What's new in v0.1.2 (procedural walking animations + visual fixes)
+
+- **Brand-new walking animations:** procedural gait system in C++
+  (distance-driven phase so feet don't skate, pelvis bob/sway/roll,
+  counter-phase arm swing, rectified knee bend, chest counter-rotation,
+  heavy armored stride). Extracted walk/run anims retired (lean+slide).
+  Procedural flight pose too: hover repulsor stance, arms swept back
+  at speed, thruster glow + point lights at hands/feet.
+- **Moodier city:** exposure/contrast/saturation grade, darker palette,
+  richer gold suit (less metallic sky wash), plaza pad no longer blown out.
+- **Trees:** layered canopies (trunk, branches, 4-5 blobs, three greens)
+  instead of lollipop spheres.
+- **Flight collision:** storefronts/awnings/signs now collide and movement
+  substeps, so fast flight no longer clips through buildings.
+- **Perf:** Low TSR screen percentage 67%, shadow distance capped harder.
+  No official FSR plugin exists for UE 5.9 yet (AMD ships 5.3-5.8);
+  TSR remains, FSR CVars preset for when it lands.
+
+## Previously: v0.1.1 (orbit camera + upscaling)
 
 - **Orbit camera:** mouse / right stick orbits around the suit so you
   can see the front and sides; the suit turns toward its movement

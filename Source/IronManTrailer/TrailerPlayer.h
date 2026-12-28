@@ -12,6 +12,8 @@ class UStaticMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
 class USkeletalMeshComponent;
+class UPoseableMeshComponent;
+class UPointLightComponent;
 class UAnimSequence;
 
 // Mark 43 suit player (v0.1): extracted suit mesh/textures/anims from
@@ -43,6 +45,18 @@ private:
 	TMap<FString, FLinearColor> PartColors;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USkeletalMeshComponent> SuitMesh;
+	// v0.1.2: visible suit is poseable; SuitMesh plays the base anim
+	// (idle/air) hidden, pose is copied each tick, then the brand-new
+	// procedural gait/flight pose is applied on top bone by bone.
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UPoseableMeshComponent> SuitPose;
+	UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<UPointLightComponent>> ThrusterLights;
+	UPROPERTY(VisibleAnywhere) TArray<TObjectPtr<UStaticMeshComponent>> ThrusterGlows;
+	float GaitPhase = 0.0f;   // cycles, distance-driven (no foot skate)
+	float GaitBlend = 0.0f;   // 0 idle .. 1 full gait
+	float FlightBlend = 0.0f; // 0 ground .. 1 flight pose
+	void ApplyProceduralPose(float DeltaSeconds);
+	void RotateBone(const FName& Bone, const FVector& Axis, float Degrees);
+	void SetupThrusters(UMaterialInterface* Parent);
 	UPROPERTY() TMap<FString, TObjectPtr<UAnimSequence>> SuitAnims;
 	FString CurrentAnim;
 	bool bSuitLoaded = false;

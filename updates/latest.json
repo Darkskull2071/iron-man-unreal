@@ -1,5 +1,5 @@
 {
-  "version": "0.1.1",
+  "version": "0.1.2",
   "url": "https://github.com/Darkskull2071/iron-man-unreal/archive/refs/heads/main.zip",
-  "notes": "v0.1.1 - orbit camera around suit + TSR upscaling (FSR plugin not in UE 5.9 install; FSR CVars set for later). Suit assets in zip; GitHub archive lacks suit binaries."
+  "notes": "v0.1.2 - brand-new procedural walking animations (distance-driven gait, no foot slide/lean), moodier lighting/exposure, richer gold suit, layered trees, flight building collision + thruster glow, perf pass (TSR 67% Low; no UE5.9 FSR plugin exists yet). Suit assets in zip; GitHub archive lacks suit binaries."
 }

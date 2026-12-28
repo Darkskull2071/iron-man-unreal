@@ -5,6 +5,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
@@ -54,8 +56,16 @@ ATrailerPlayer::ATrailerPlayer()
 	SuitMesh->SetRelativeLocation(FVector(0, 0, -95));
 	SuitMesh->SetRelativeRotation(FRotator(0, -90, 0)); // glTF suit faces +Y, pawn forward is +X
 	SuitMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	SuitMesh->SetCastShadow(true);
+	SuitMesh->SetCastShadow(false);
 	SuitMesh->SetVisibility(false);
+
+	SuitPose = CreateDefaultSubobject<UPoseableMeshComponent>(TEXT("SuitPose"));
+	SuitPose->SetupAttachment(BodyRoot);
+	SuitPose->SetRelativeLocation(FVector(0, 0, -95));
+	SuitPose->SetRelativeRotation(FRotator(0, -90, 0));
+	SuitPose->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SuitPose->SetCastShadow(true);
+	SuitPose->SetVisibility(false);
 
 	ArmL = CreateDefaultSubobject<USceneComponent>(TEXT("ArmL"));
 	ArmL->SetupAttachment(BodyRoot);
@@ -190,7 +200,9 @@ void ATrailerPlayer::SetupSuit()
 		return;
 	}
 	SuitMesh->SetSkeletalMesh(Mesh);
-	SuitMesh->SetVisibility(true);
+	SuitMesh->SetVisibility(false); // hidden base-anim source
+	SuitPose->SetSkeletalMesh(Mesh);
+	SuitPose->SetVisibility(true);
 	bSuitLoaded = true;
 
 	// Hide the grey base body parts; suit is the player now.
@@ -213,11 +225,11 @@ void ATrailerPlayer::SetupSuit()
 	{
 		struct FSlot { const TCHAR* Base; const TCHAR* Normal; const TCHAR* Rough; const TCHAR* Metal; float MetalVal; };
 		const FSlot Slots[] = {
-			{ TEXT("mark43_head_arms_BaseColor"), TEXT("mark43_head_arms_Normal"), TEXT("mark43_head_arms_Roughness"), nullptr, 0.85f },
+			{ TEXT("mark43_head_arms_BaseColor"), TEXT("mark43_head_arms_Normal"), TEXT("mark43_head_arms_Roughness"), nullptr, 0.55f },
 			{ TEXT("mark43_head_arms_internal_BaseColor"), TEXT("mark43_head_arms_internal_Normal"), TEXT("mark43_head_arms_internal_Roughness"), TEXT("mark43_head_arms_internal_Metallic"), 0.9f },
-			{ TEXT("mark43_torso_BaseColor"), TEXT("mark43_torso_Normal"), TEXT("mark43_torso_Roughness"), nullptr, 0.85f },
+			{ TEXT("mark43_torso_BaseColor"), TEXT("mark43_torso_Normal"), TEXT("mark43_torso_Roughness"), nullptr, 0.55f },
 			{ TEXT("mark43_torso_internal_BaseColor"), TEXT("mark43_torso_internal_Normal"), TEXT("mark43_torso_internal_Roughness"), TEXT("mark43_torso_internal_Metallic"), 0.9f },
-			{ TEXT("mark43_legs_BaseColor"), TEXT("mark43_legs_Normal"), TEXT("mark43_legs_Roughness"), nullptr, 0.85f },
+			{ TEXT("mark43_legs_BaseColor"), TEXT("mark43_legs_Normal"), TEXT("mark43_legs_Roughness"), nullptr, 0.55f },
 			{ TEXT("mark43_legs_internal_BaseColor"), TEXT("mark43_legs_internal_Normal"), TEXT("mark43_legs_internal_Roughness"), TEXT("mark43_legs_internal_Metallic"), 0.9f },
 		};
 		auto LoadTex = [](const TCHAR* Name) -> UTexture2D*
@@ -235,7 +247,7 @@ void ATrailerPlayer::SetupSuit()
 			if (UTexture2D* T = LoadTex(Slots[i].Rough)) { MID->SetTextureParameterValue(TEXT("RoughnessTex"), T); }
 			if (UTexture2D* T = LoadTex(Slots[i].Metal)) { MID->SetTextureParameterValue(TEXT("MetallicTex"), T); }
 			MID->SetScalarParameterValue(TEXT("MetallicValue"), Slots[i].MetalVal);
-			SuitMesh->SetMaterial(i, MID);
+			SuitPose->SetMaterial(i, MID);
 		}
 		// LED slot (eyes / arc reactor): emissive cyan-white.
 		UMaterialInstanceDynamic* Led = UMaterialInstanceDynamic::Create(Parent, this);
@@ -244,9 +256,11 @@ void ATrailerPlayer::SetupSuit()
 			Led->SetVectorParameterValue(TEXT("EmissiveColor"),
 				FLinearColor(0.65f, 0.9f, 1.0f));
 			Led->SetScalarParameterValue(TEXT("EmissiveStrength"), 6.0f);
-			SuitMesh->SetMaterial(6, Led);
+			SuitPose->SetMaterial(6, Led);
 		}
 	}
+
+	SetupThrusters(Parent);
 
 	// Animations (single-node playback, switched by movement state).
 	const TCHAR* AnimNames[] = {
@@ -287,8 +301,8 @@ void ATrailerPlayer::ApplyQuality()
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.PostProcessQuality 1"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.EffectsQuality 1"));
 		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("sg.ViewDistanceQuality 1"));
-		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.VolumetricFog.GridSizeZ 32"));
-		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.ScreenPercentage 75"));
+		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.VolumetricFog.GridSizeZ 24"));
+		UKismetSystemLibrary::ExecuteConsoleCommand(this, TEXT("r.ScreenPercentage 67"));
 		if (GM) { GM->QualityLabel = TEXT("Low (F2 to change)"); GM->SetChunkRadius(1); }
 	}
 	else if (QualityTier == 1)
@@ -338,7 +352,7 @@ void ATrailerPlayer::UpdatePose(float DeltaSeconds, float RightInput)
 	}
 	else if (!bFlying && Speed > 700.0f)
 	{
-		TargetPitch = -10.0f;
+		TargetPitch = -4.0f; // v0.1.2: was -10, suit leaned oddly
 	}
 	const FRotator Current = BodyRoot->GetRelativeRotation();
 	BodyRoot->SetRelativeRotation(FRotator(
@@ -358,23 +372,18 @@ void ATrailerPlayer::UpdatePose(float DeltaSeconds, float RightInput)
 	{
 		if (bFlying)
 		{
-			PlaySuitAnim(Velocity.Size() > 1400.0f
-				? TEXT("A_Flight_FastMove_A") : TEXT("A_Flight_Idle_A"));
+			// Procedural flight pose over idle base (extracted flight
+			// anims had limp trailing arms).
+			PlaySuitAnim(TEXT("MM_Idle2"));
 		}
 		else if (!bGrounded)
 		{
 			PlaySuitAnim(Velocity.Z > 120.0f ? TEXT("MM_Jump") : TEXT("MM_Fall_Loop"));
 		}
-		else if (Speed > 700.0f)
-		{
-			PlaySuitAnim(TEXT("MM_Run_Fwd"));
-		}
-		else if (bMoving)
-		{
-			PlaySuitAnim(TEXT("MM_Walk_Fwd"));
-		}
 		else
 		{
+			// v0.1.2 brand-new procedural gait drives walk/run;
+			// extracted MM_Walk_Fwd/MM_Run_Fwd retired (lean+slide).
 			PlaySuitAnim(TEXT("MM_Idle2"));
 		}
 	}
@@ -519,33 +528,41 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 	}
 
 	// Move with sweep collision; slide along whatever we hit.
+	// v0.1.2: substep so fast flight cannot tunnel through thin
+	// storefronts/awnings (was clipping through at 76 km/h).
 	const bool bWasGrounded = bGrounded;
 	const float FallSpeed = Velocity.Z;
-	FHitResult Hit;
 	const FVector Delta = Velocity * DeltaSeconds;
-	SetActorLocation(GetActorLocation() + Delta, true, &Hit);
+	const int32 Steps = FMath::Clamp(
+		FMath::CeilToInt(Delta.Size() / 35.0f), 1, 10);
 	bGrounded = false;
-	if (Hit.bBlockingHit)
+	for (int32 Step = 0; Step < Steps; ++Step)
 	{
-		const FVector Normal = Hit.Normal;
-		Velocity -= Normal * FVector::DotProduct(Velocity, Normal);
-		if (Normal.Z > 0.65f)
+		FHitResult Hit;
+		const FVector Sub = Velocity * DeltaSeconds / Steps;
+		SetActorLocation(GetActorLocation() + Sub, true, &Hit);
+		if (Hit.bBlockingHit)
 		{
-			bGrounded = true;
-			if (!bWasGrounded && FallSpeed < -700.0f)
+			const FVector Normal = Hit.Normal;
+			Velocity -= Normal * FVector::DotProduct(Velocity, Normal);
+			if (Normal.Z > 0.65f)
 			{
-				GM->PlaySfx(1); // landing thud
+				bGrounded = true;
+				if (!bWasGrounded && FallSpeed < -700.0f)
+				{
+					GM->PlaySfx(1); // landing thud
+				}
+				if (bFlying && Up < -0.1f && Velocity.Size() < 450.0f)
+				{
+					bFlying = false; // touched down
+				}
 			}
-			if (bFlying && Up < -0.1f && Velocity.Size() < 450.0f)
+			const FVector Slide = (Sub - Normal * FVector::DotProduct(Sub, Normal))
+				* (1.0f - Hit.Time);
+			if (!Slide.IsNearlyZero())
 			{
-				bFlying = false; // touched down
+				SetActorLocation(GetActorLocation() + Slide, true);
 			}
-		}
-		const FVector Slide = (Delta - Normal * FVector::DotProduct(Delta, Normal))
-			* (1.0f - Hit.Time);
-		if (!Slide.IsNearlyZero())
-		{
-			SetActorLocation(GetActorLocation() + Slide, true);
 		}
 	}
 
@@ -570,4 +587,210 @@ void ATrailerPlayer::Tick(float DeltaSeconds)
 		}
 	}
 	UpdatePose(DeltaSeconds, Right);
+	ApplyProceduralPose(DeltaSeconds);
+}
+
+// ------------------------------------------------------------------
+// v0.1.2 brand-new procedural animation system.
+// Research basis (web/YouTube): distance-driven gait phase so feet
+// cannot skate, duty-factor stance/swing, pelvis bob at 2x step
+// frequency, sway/roll toward the stance leg, counter-phase arm
+// swing, rectified knee bend, chest counter-rotation. PoseableMesh
+// is the only component with runtime bone setters; the hidden
+// SuitMesh plays the base anim (idle/air), we copy its pose, then
+// apply gait/flight deltas parent-before-children in component
+// space. Suit mesh local space: forward +Y, side +X, up +Z, so
+// pitch motions rotate about X (hip flex +, knee bend -, elbow
+// flex +, spine lean -), roll about Y, yaw about Z.
+// ------------------------------------------------------------------
+
+void ATrailerPlayer::RotateBone(const FName& Bone, const FVector& Axis, float Degrees)
+{
+	if (FMath::Abs(Degrees) < 0.01f)
+	{
+		return;
+	}
+	FTransform TM = SuitPose->GetBoneTransformByName(Bone, EBoneSpaces::ComponentSpace);
+	const FQuat Delta(Axis, FMath::DegreesToRadians(Degrees));
+	TM.SetRotation((Delta * TM.GetRotation()).GetNormalized());
+	SuitPose->SetBoneTransformByName(Bone, TM, EBoneSpaces::ComponentSpace);
+}
+
+void ATrailerPlayer::SetupThrusters(UMaterialInterface* Parent)
+{
+	if (!Parent)
+	{
+		return;
+	}
+	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr,
+		TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	const FName Bones[] = { TEXT("hand_l"), TEXT("hand_r"), TEXT("foot_l"), TEXT("foot_r") };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		const bool bHand = i < 2;
+		UStaticMeshComponent* Glow = NewObject<UStaticMeshComponent>(this);
+		Glow->SetStaticMesh(SphereMesh);
+		Glow->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Glow->SetCastShadow(false);
+		UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Parent, this);
+		if (MID)
+		{
+			MID->SetVectorParameterValue(TEXT("EmissiveColor"),
+				FLinearColor(0.55f, 0.85f, 1.0f));
+			MID->SetScalarParameterValue(TEXT("EmissiveStrength"), 8.0f);
+			Glow->SetMaterial(0, MID);
+		}
+		AddInstanceComponent(Glow);
+		Glow->AttachToComponent(SuitPose,
+			FAttachmentTransformRules::SnapToTargetNotIncludingScale, Bones[i]);
+		Glow->SetRelativeLocation(bHand ? FVector(0, 6, -4) : FVector(0, -4, -8));
+		Glow->SetRelativeScale3D(FVector(0.001f));
+		Glow->RegisterComponent();
+		ThrusterGlows.Add(Glow);
+
+		UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
+		Light->SetCastShadows(false);
+		Light->SetIntensity(0.0f);
+		Light->SetAttenuationRadius(420.0f);
+		Light->SetLightColor(FLinearColor(0.55f, 0.82f, 1.0f));
+		AddInstanceComponent(Light);
+		Light->AttachToComponent(SuitPose,
+			FAttachmentTransformRules::SnapToTargetNotIncludingScale, Bones[i]);
+		Light->RegisterComponent();
+		ThrusterLights.Add(Light);
+	}
+}
+
+void ATrailerPlayer::ApplyProceduralPose(float DeltaSeconds)
+{
+	if (!bSuitLoaded)
+	{
+		return;
+	}
+	SuitPose->CopyPoseFromSkeletalComponent(SuitMesh);
+
+	const float Speed = Velocity.Size2D();
+	const float FlySpeed = Velocity.Size();
+	const bool bGroundGait = !bFlying && bGrounded && Speed > 40.0f;
+	GaitBlend = FMath::FInterpTo(GaitBlend, bGroundGait ? 1.0f : 0.0f,
+		DeltaSeconds, 7.0f);
+	FlightBlend = FMath::FInterpTo(FlightBlend, bFlying ? 1.0f : 0.0f,
+		DeltaSeconds, 4.0f);
+
+	// Thruster glow/lights: on in flight, brighter with speed.
+	const float Thrust = FlightBlend * FMath::Clamp(0.45f + FlySpeed / 2600.0f, 0.45f, 1.6f);
+	for (int32 i = 0; i < ThrusterGlows.Num(); ++i)
+	{
+		const float Base = (i < 2) ? 0.07f : 0.10f;
+		ThrusterGlows[i]->SetRelativeScale3D(FVector(FMath::Max(Thrust * Base, 0.001f)));
+	}
+	for (UPointLightComponent* Light : ThrusterLights)
+	{
+		Light->SetIntensity(Thrust * 1400.0f);
+	}
+
+	if (GaitBlend > 0.01f && !bFlying)
+	{
+		// Distance-driven phase: stride grows with speed, cadence
+		// follows, so stance feet track the ground instead of skating.
+		const float RunAlpha = FMath::Clamp((Speed - 560.0f) / 340.0f, 0.0f, 1.0f);
+		const float Stride = FMath::Lerp(300.0f, 470.0f, RunAlpha); // cm per cycle
+		if (bGroundGait)
+		{
+			GaitPhase += Speed * DeltaSeconds / Stride;
+		}
+		const float Phi = GaitPhase * 2.0f * PI;
+		const float A = GaitBlend;
+		const float HipAmp = FMath::Lerp(22.0f, 34.0f, RunAlpha) * A;
+		const float KneeAmp = FMath::Lerp(44.0f, 70.0f, RunAlpha) * A;
+		const float ArmAmp = FMath::Lerp(24.0f, 42.0f, RunAlpha) * A;
+
+		// Pelvis: bob 2x step freq, sway+roll toward stance leg,
+		// yaw with the stride, heavy-suit lumber.
+		{
+			FTransform TM = SuitPose->GetBoneTransformByName(
+				TEXT("pelvis"), EBoneSpaces::ComponentSpace);
+			FVector Loc = TM.GetLocation();
+			Loc.Z -= (0.5f - 0.5f * FMath::Cos(2.0f * Phi))
+				* FMath::Lerp(4.5f, 7.0f, RunAlpha) * A;
+			Loc.X += FMath::Cos(Phi) * 3.2f * A;
+			TM.SetLocation(Loc);
+			SuitPose->SetBoneTransformByName(TEXT("pelvis"), TM,
+				EBoneSpaces::ComponentSpace);
+		}
+		RotateBone(TEXT("pelvis"), FVector(0, 1, 0), FMath::Cos(Phi) * 3.0f * A);
+		RotateBone(TEXT("pelvis"), FVector(0, 0, 1), FMath::Sin(Phi) * 7.0f * A);
+
+		// Spine: slight forward lean (authored, no lateral lean),
+		// chest counter-rotates against pelvis.
+		const float Lean = FMath::Lerp(3.5f, 9.0f, RunAlpha) * A;
+		RotateBone(TEXT("spine_01"), FVector(1, 0, 0), -Lean * 0.4f);
+		RotateBone(TEXT("spine_02"), FVector(1, 0, 0), -Lean * 0.35f);
+		RotateBone(TEXT("spine_02"), FVector(0, 0, 1), -FMath::Sin(Phi) * 5.0f * A);
+		RotateBone(TEXT("spine_03"), FVector(1, 0, 0), -Lean * 0.25f);
+		RotateBone(TEXT("neck"), FVector(1, 0, 0), Lean * 0.55f); // head stays level
+		RotateBone(TEXT("head"), FVector(1, 0, 0), Lean * 0.3f);
+
+		// Legs: hip swing sin, knee rectified bend peaking in swing,
+		// ankle compensates so the boot stays flat-ish in stance.
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const float P = Phi + (Side == 0 ? 0.0f : PI);
+			const FString S = (Side == 0) ? TEXT("_l") : TEXT("_r");
+			RotateBone(FName(*("thigh" + S)), FVector(1, 0, 0),
+				FMath::Sin(P) * HipAmp);
+			const float Knee = KneeAmp
+				* FMath::Max(0.0f, FMath::Sin(P - PI * 0.55f));
+			RotateBone(FName(*("calf" + S)), FVector(1, 0, 0), -Knee);
+			RotateBone(FName(*("foot" + S)), FVector(1, 0, 0),
+				-FMath::Sin(P) * HipAmp * 0.55f + Knee * 0.35f);
+		}
+
+		// Arms counter-phase to same-side leg, elbows flexed,
+		// slight abduction for armor clearance.
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const float P = Phi + (Side == 0 ? PI : 0.0f);
+			const FString S = (Side == 0) ? TEXT("_l") : TEXT("_r");
+			const float Out = (Side == 0 ? -1.0f : 1.0f);
+			RotateBone(FName(*("upperarm" + S)), FVector(1, 0, 0),
+				FMath::Sin(P) * ArmAmp);
+			RotateBone(FName(*("upperarm" + S)), FVector(0, 1, 0),
+				Out * -3.0f * A);
+			RotateBone(FName(*("lowerarm" + S)), FVector(1, 0, 0),
+				(16.0f + 14.0f * FMath::Max(0.0f, FMath::Sin(P))) * A
+				+ RunAlpha * 22.0f * A);
+		}
+	}
+
+	if (FlightBlend > 0.01f)
+	{
+		// Flight pose: fast = arms swept back along the body, legs
+		// straight together, head up. Hover = arms out/down in the
+		// classic repulsor hover, knees soft.
+		const float Fast = FMath::Clamp((FlySpeed - 700.0f) / 1600.0f, 0.0f, 1.0f);
+		const float F = FlightBlend;
+		for (int32 Side = 0; Side < 2; ++Side)
+		{
+			const FString S = (Side == 0) ? TEXT("_l") : TEXT("_r");
+			const float Out = (Side == 0 ? -1.0f : 1.0f);
+			RotateBone(FName(*("upperarm" + S)), FVector(1, 0, 0),
+				FMath::Lerp(-18.0f, -58.0f, Fast) * F);
+			RotateBone(FName(*("upperarm" + S)), FVector(0, 1, 0),
+				Out * FMath::Lerp(26.0f, 6.0f, Fast) * F);
+			RotateBone(FName(*("lowerarm" + S)), FVector(1, 0, 0),
+				FMath::Lerp(24.0f, 6.0f, Fast) * F);
+			RotateBone(FName(*("thigh" + S)), FVector(1, 0, 0),
+				FMath::Lerp(10.0f, 2.0f, Fast) * F);
+			RotateBone(FName(*("thigh" + S)), FVector(0, 1, 0),
+				-Out * 4.0f * Fast * F);
+			RotateBone(FName(*("calf" + S)), FVector(1, 0, 0),
+				-FMath::Lerp(20.0f, 3.0f, Fast) * F);
+			RotateBone(FName(*("foot" + S)), FVector(1, 0, 0),
+				-28.0f * Fast * F); // toes pointed
+		}
+		RotateBone(TEXT("spine_02"), FVector(1, 0, 0), 10.0f * Fast * F);
+		RotateBone(TEXT("neck"), FVector(1, 0, 0), 16.0f * Fast * F);
+		RotateBone(TEXT("head"), FVector(1, 0, 0), 10.0f * Fast * F);
+	}
 }
